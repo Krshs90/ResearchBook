@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ClipboardPaste, FileUp, Link2, Loader2, Upload } from "lucide-react";
 import { api } from "../../api/client";
@@ -71,6 +71,7 @@ export default function AddSourceDialog({
   const [url, setUrl] = useState("");
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const fileHelp = useId();
 
   const done = async (message: string) => {
     await qc.invalidateQueries({ queryKey: keys.sources(notebookId) });
@@ -149,46 +150,52 @@ export default function AddSourceDialog({
       </div>
 
       {tab === "file" && (
-        <div
-          onDragEnter={(e) => {
-            e.stopPropagation();
-            setDragging(true);
-          }}
-          onDragOver={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setDragging(true);
-          }}
-          onDragLeave={(e) => {
-            e.stopPropagation();
-            setDragging(false);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setDragging(false);
-            void upload(Array.from(e.dataTransfer.files));
-          }}
-          onClick={() => fileRef.current?.click()}
-          className={`flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed px-5 py-10 text-center transition ${
-            dragging
-              ? "border-accent bg-accent-soft/55"
-              : "border-line-strong/85 bg-subtle/35 hover:border-accent/60 hover:bg-subtle/65"
-          }`}
-        >
-          <span className="flex size-11 items-center justify-center rounded-xl border border-accent/25 bg-accent-soft text-accent-text">
-            <Upload className="size-5" />
-          </span>
-          <p className="text-sm font-medium text-fg">{t("Kéo thả tệp vào đây hoặc bấm để chọn")}</p>
-          <p className="text-xs text-fg-2">
-            {t("PDF, Word, PowerPoint, Excel, EPUB, HTML, ODT/ODS/ODP, TXT, MD, ảnh (PNG/JPG/WebP) · tối đa 50 MB mỗi tệp")}
-          </p>
-          <p className="max-w-sm text-[11px] leading-relaxed text-fg-3">
-            {t("PDF scan và ảnh chụp tài liệu được AI đọc chữ (tính phí theo model có \"vision\"; xem chi phí ở trang Chi phí).")}
-          </p>
-          <p className="max-w-sm text-[11px] leading-relaxed text-fg-3">
-            {t("Âm thanh (MP3, M4A, WAV…) và video (MP4, MOV, WebM) được Google Gemini chép lời kèm mốc thời gian, tối đa {mb} MB mỗi tệp. Cần API key Gemini, tính phí theo model Gemini rẻ nhất.", { mb: 300 })}
-          </p>
+        <>
+          <button
+            type="button"
+            disabled={busy}
+            aria-label={t("Kéo thả tệp vào đây hoặc bấm để chọn")}
+            aria-describedby={fileHelp}
+            onDragEnter={(e) => {
+              e.stopPropagation();
+              setDragging(true);
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setDragging(true);
+            }}
+            onDragLeave={(e) => {
+              e.stopPropagation();
+              setDragging(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setDragging(false);
+              void upload(Array.from(e.dataTransfer.files));
+            }}
+            onClick={() => fileRef.current?.click()}
+            className={`flex w-full cursor-pointer flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed px-5 py-10 text-center transition focus-visible:outline-2 focus-visible:outline-accent ${
+              dragging
+                ? "border-accent bg-accent-soft/55"
+                : "border-line-strong/85 bg-subtle/35 hover:border-accent/60 hover:bg-subtle/65"
+            }`}
+          >
+            <span className="flex size-11 items-center justify-center rounded-xl border border-accent/25 bg-accent-soft text-accent-text">
+              <Upload className="size-5" />
+            </span>
+            <span className="text-sm font-medium text-fg">{t("Kéo thả tệp vào đây hoặc bấm để chọn")}</span>
+            <span id={fileHelp} className="text-xs text-fg-2">
+              {t("PDF, Word, PowerPoint, Excel, EPUB, HTML, ODT/ODS/ODP, TXT, MD, ảnh (PNG/JPG/WebP) · tối đa 50 MB mỗi tệp")}
+            </span>
+            <span className="max-w-sm text-[11px] leading-relaxed text-fg-3">
+              {t("PDF scan và ảnh chụp tài liệu được AI đọc chữ (tính phí theo model có \"vision\"; xem chi phí ở trang Chi phí).")}
+            </span>
+            <span className="max-w-sm text-[11px] leading-relaxed text-fg-3">
+              {t("Âm thanh (MP3, M4A, WAV…) và video (MP4, MOV, WebM) được Google Gemini chép lời kèm mốc thời gian, tối đa {mb} MB mỗi tệp. Cần API key Gemini, tính phí theo model Gemini rẻ nhất.", { mb: 300 })}
+            </span>
+          </button>
           <input
             ref={fileRef}
             type="file"
@@ -200,7 +207,7 @@ export default function AddSourceDialog({
               e.target.value = "";
             }}
           />
-        </div>
+        </>
       )}
 
       {tab === "text" && (
