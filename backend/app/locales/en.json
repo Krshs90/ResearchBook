@@ -206,6 +206,7 @@
  "Có bản mới đọc hiểu cả tài liệu tiếng Pháp: ResearchBook tự tải về và cập nhật khi cần dùng.": "A new version that also understands French documents is available: ResearchBook downloads and installs it automatically when needed.",
  "Có bản {version} mới": "Version {version} is available",
  "Có lỗi khi cài đặt. Hãy thử lại.": "Something went wrong during installation. Please try again.",
+ "Có thể thêm, đổi tên và xoá nguồn bằng bàn phím. Esc chỉ đóng hộp thoại hoặc menu trên cùng.": "You can add, rename and delete sources with the keyboard. Escape closes only the topmost dialog or menu.",
  "Cơ bản": "Basic",
  "Cấu hình, chứng chỉ kết nối điện thoại…": "Configuration, phone connection certificates…",
  "Cần API key Google Gemini để đọc thành giọng nói. Thêm key ở Cài đặt → AI & API key.": "Text-to-speech needs a Google Gemini API key. Add one in Settings → AI & API keys.",

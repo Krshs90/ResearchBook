@@ -197,6 +197,7 @@
  "Có bản mới đọc hiểu cả tài liệu tiếng Pháp: ResearchBook tự tải về và cập nhật khi cần dùng.": "有新版本可用，还能理解法语文档：ResearchBook 会在需要时自动下载并更新。",
  "Có bản {version} mới": "有新版本 {version}",
  "Có lỗi khi cài đặt. Hãy thử lại.": "安装时出错，请重试。",
+ "Có thể thêm, đổi tên và xoá nguồn bằng bàn phím. Esc chỉ đóng hộp thoại hoặc menu trên cùng.": "现在可以用键盘添加、重命名和删除来源。按 Esc 只会关闭最上层的对话框或菜单。",
  "Cơ bản": "基础版",
  "Cấu hình, chứng chỉ kết nối điện thoại…": "配置、手机连接证书…",
  "Cần API key Google Gemini để đọc thành giọng nói. Thêm key ở Cài đặt → AI & API key.": "语音朗读需要 Google Gemini API 密钥，请在“设置 → AI 与 API 密钥”中添加。",
