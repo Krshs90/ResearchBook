@@ -569,7 +569,7 @@ function NotebookCard({ nb }: { nb: Notebook }) {
 
   return (
     <li
-      className="rb-card-interactive group relative flex h-48 flex-col rounded-2xl border border-line bg-surface p-4 hover:-translate-y-0.5 hover:border-line-strong"
+      className="rb-card-interactive group relative isolate flex h-48 flex-col rounded-2xl border border-line bg-surface p-4 hover:-translate-y-0.5 hover:border-line-strong"
     >
       <div className="flex items-start justify-between">
         {nb.locked ? (
@@ -679,7 +679,7 @@ function NotebookRow({ nb }: { nb: Notebook }) {
 
   return (
     <li
-      className={`group relative grid items-center gap-3 px-4 py-2.5 transition hover:bg-subtle/50 ${ROW_COLS}`}
+      className={`group relative isolate grid items-center gap-3 px-4 py-2.5 transition hover:bg-subtle/50 ${ROW_COLS}`}
     >
       <div className="flex min-w-0 items-center gap-3">
         {nb.locked ? (

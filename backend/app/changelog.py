@@ -25,7 +25,6 @@ RELEASES: list[dict] = [
         "version": "1.9.13",
         "title": N_("Tự nhận ngôn ngữ của máy và trình duyệt"),
         "items": [
-            N_("Có thể thêm, đổi tên và xoá nguồn bằng bàn phím. Esc chỉ đóng hộp thoại hoặc menu trên cùng."),
             N_("Lần đầu mở, giao diện web theo ngôn ngữ của trình duyệt, cửa sổ lệnh theo ngôn ngữ của máy; ngôn ngữ chưa hỗ trợ thì dùng tiếng Anh."),
             N_("Nếu giao diện chuyển sang tiếng Anh sau khi cập nhật, hãy bấm nút cờ ở thanh trên cùng để chọn lại ngôn ngữ một lần; lựa chọn sẽ được ghi nhớ."),
         ],
