@@ -25,7 +25,10 @@ interface MarkdownNode {
   children?: MarkdownNode[];
 }
 
+const MAY_HAVE_CODE = /[`\t]|~~~| {4}/;
+
 function outsideCode(markdown: string, transform: (part: string) => string): string {
+  if (!MAY_HAVE_CODE.test(markdown)) return transform(markdown);
   let result = "";
   let offset = 0;
   function visit(node: MarkdownNode) {
