@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   ChevronLeft,
@@ -548,18 +548,17 @@ function NotebookMenu({ nb, onRename }: { nb: Notebook; onRename: () => void }) 
   );
 }
 
-/** Mở notebook khi bấm / Enter (trừ lúc đang đổi tên). */
-function useOpen(nb: Notebook, editing: boolean) {
-  const navigate = useNavigate();
-  const open = () => {
-    if (!editing) navigate(`/notebook/${nb.id}`);
-  };
-  return {
-    role: "link" as const,
-    tabIndex: 0,
-    onClick: open,
-    onKeyDown: (e: React.KeyboardEvent) => e.key === "Enter" && e.target === e.currentTarget && open(),
-  };
+/** Kéo vùng bấm của liên kết tựa đề ra cả thẻ, trừ các nút thao tác. */
+function NotebookLink({ nb }: { nb: Notebook }) {
+  return (
+    <Link
+      to={`/notebook/${nb.id}`}
+      tabIndex={0}
+      className="after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent"
+    >
+      {nbTitle(nb.title)}
+    </Link>
+  );
 }
 
 // ------------------------------------------------------------------ dạng thẻ
@@ -567,12 +566,10 @@ function useOpen(nb: Notebook, editing: boolean) {
 function NotebookCard({ nb }: { nb: Notebook }) {
   const [editing, setEditing] = useState(false);
   const actions = useNotebookActions(nb);
-  const openProps = useOpen(nb, editing);
 
   return (
     <li
-      {...openProps}
-      className="rb-card-interactive group relative flex h-48 cursor-pointer flex-col rounded-2xl border border-line bg-surface p-4 hover:-translate-y-0.5 hover:border-line-strong focus-visible:outline-2 focus-visible:outline-accent"
+      className="rb-card-interactive group relative flex h-48 flex-col rounded-2xl border border-line bg-surface p-4 hover:-translate-y-0.5 hover:border-line-strong"
     >
       <div className="flex items-start justify-between">
         {nb.locked ? (
@@ -581,10 +578,10 @@ function NotebookCard({ nb }: { nb: Notebook }) {
           <EmojiButton
             value={nb.emoji}
             onChange={actions.setEmoji}
-            className="flex size-10 items-center justify-center rounded-xl border border-line/80 bg-subtle/70 text-xl leading-none"
+            className="relative z-10 flex size-10 items-center justify-center rounded-xl border border-line/80 bg-subtle/70 text-xl leading-none"
           />
         )}
-        <div className="flex items-center" onClick={(e) => e.stopPropagation()}>
+        <div className="relative z-10 flex items-center">
           <PinButton nb={nb} />
           {!nb.locked && <NotebookMenu nb={nb} onRename={() => setEditing(true)} />}
         </div>
@@ -592,7 +589,7 @@ function NotebookCard({ nb }: { nb: Notebook }) {
 
       <div className="mt-auto">
         {editing ? (
-          <div onClick={(e) => e.stopPropagation()}>
+          <div>
             <TitleEditor
               initial={nbTitle(nb.title)}
               onSave={(title) => {
@@ -604,7 +601,9 @@ function NotebookCard({ nb }: { nb: Notebook }) {
             />
           </div>
         ) : (
-          <h2 className="line-clamp-2 font-serif text-[18.5px] font-medium leading-snug text-fg">{nbTitle(nb.title)}</h2>
+          <h2 className="line-clamp-2 font-serif text-[18.5px] font-medium leading-snug text-fg">
+            <NotebookLink nb={nb} />
+          </h2>
         )}
         <div className="mt-2.5 flex items-center justify-between border-t border-line/65 pt-2 text-xs text-fg-3">
           <span>{fmtDate(nb.updated_at)}</span>
@@ -676,13 +675,11 @@ function NotebookTable({ notebooks }: { notebooks: Notebook[] }) {
 function NotebookRow({ nb }: { nb: Notebook }) {
   const [editing, setEditing] = useState(false);
   const actions = useNotebookActions(nb);
-  const openProps = useOpen(nb, editing);
   const date = fmtDate(nb.updated_at);
 
   return (
     <li
-      {...openProps}
-      className={`group grid cursor-pointer items-center gap-3 px-4 py-2.5 transition hover:bg-subtle/50 focus-visible:bg-subtle/50 focus-visible:outline-none ${ROW_COLS}`}
+      className={`group relative grid items-center gap-3 px-4 py-2.5 transition hover:bg-subtle/50 ${ROW_COLS}`}
     >
       <div className="flex min-w-0 items-center gap-3">
         {nb.locked ? (
@@ -691,12 +688,12 @@ function NotebookRow({ nb }: { nb: Notebook }) {
           <EmojiButton
             value={nb.emoji}
             onChange={actions.setEmoji}
-            className="flex size-9 items-center justify-center rounded-lg border border-line/80 bg-subtle/70 text-lg leading-none"
+            className="relative z-10 flex size-9 items-center justify-center rounded-lg border border-line/80 bg-subtle/70 text-lg leading-none"
           />
         )}
         <div className="min-w-0 flex-1">
           {editing ? (
-            <div onClick={(e) => e.stopPropagation()}>
+            <div>
               <TitleEditor
                 initial={nbTitle(nb.title)}
                 onSave={(title) => {
@@ -709,7 +706,9 @@ function NotebookRow({ nb }: { nb: Notebook }) {
             </div>
           ) : (
             <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate font-serif text-[15.5px] font-medium text-fg">{nbTitle(nb.title)}</span>
+              <span className="truncate font-serif text-[15.5px] font-medium text-fg">
+                <NotebookLink nb={nb} />
+              </span>
               {nb.has_password && <LockKeyhole className="size-3.5 shrink-0 text-fg-3" aria-label={t("Có mật khẩu")} />}
             </span>
           )}
@@ -722,7 +721,7 @@ function NotebookRow({ nb }: { nb: Notebook }) {
         {nb.locked ? <LockBadge /> : t("{n} nguồn", { n: nb.source_count })}
       </span>
       <span className="hidden text-xs tabular-nums text-fg-3 sm:block">{date}</span>
-      <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
+      <div className="relative z-10 flex justify-end">
         <PinButton nb={nb} />
         {!nb.locked && <NotebookMenu nb={nb} onRename={() => setEditing(true)} />}
       </div>

@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type ButtonHT
 import { createPortal } from "react-dom";
 import { AlertCircle, CheckCircle2, PanelLeft, PanelRight, X } from "lucide-react";
 import { t } from "../../i18n";
+import { isTopLayer, watchDialog } from "./keyboard";
 
 // ------------------------------------------------------------------ nút
 
@@ -146,18 +147,9 @@ export function Dialog({
   useLayoutEffect(() => {
     onCloseRef.current = onClose;
   });
-  // Chỉ chạy khi mở / đóng: lắng nghe Esc, focus vào hộp thoại, đóng thì trả focus về chỗ cũ.
+  // Chỉ chạy khi mở / đóng: lắng nghe Esc, giữ Tab trong hộp thoại, đóng thì trả focus về chỗ cũ.
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCloseRef.current();
-    document.addEventListener("keydown", onKey);
-    const prev = document.activeElement as HTMLElement | null;
-    // Ô nhập có autoFocus bên trong đã nhận focus thì giữ nguyên, không giành về khung hộp thoại.
-    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      prev?.focus?.();
-    };
+    if (open && ref.current) return watchDialog(ref.current, () => onCloseRef.current());
   }, [open]);
   if (!open) return null;
   // Vẽ qua portal trên document.body: hộp thoại mở từ trong một cột (vd. khung Trò chuyện) vẫn phủ đúng
@@ -169,7 +161,7 @@ export function Dialog({
       // Chỉ đóng khi bấm VÀ thả chuột ở nền tối (bôi đen chữ trong ô nhập rồi kéo ra ngoài không đóng
       // hộp thoại, không mất chữ đang gõ).
       onMouseDown={(e) => {
-        backdropDown.current = e.target === e.currentTarget;
+        backdropDown.current = e.target === e.currentTarget && !!ref.current && isTopLayer(ref.current);
       }}
       onMouseUp={(e) => {
         if (backdropDown.current && e.target === e.currentTarget) onClose();
@@ -219,6 +211,7 @@ export function ConfirmHost() {
   const [req, setReq] = useState<(ConfirmOptions & { resolve: (ok: boolean) => void }) | null>(null);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
   const cancelBtnRef = useRef<HTMLButtonElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     openConfirmModal = (opts) =>
@@ -231,22 +224,13 @@ export function ConfirmHost() {
   }, []);
 
   useEffect(() => {
-    if (!req) return;
-    const prev = document.activeElement as HTMLElement | null;
+    if (!req || !ref.current) return;
     // Thao tác nguy hiểm (xoá): con trỏ ở nút Huỷ để lỡ nhấn Enter cũng không xoá nhầm.
-    (req.danger ? cancelBtnRef : confirmBtnRef).current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        req.resolve(false);
-        setReq(null);
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      prev?.focus?.();
-    };
+    const initial = (req.danger ? cancelBtnRef : confirmBtnRef).current;
+    return watchDialog(ref.current, () => {
+      req.resolve(false);
+      setReq(null);
+    }, initial);
   }, [req]);
 
   if (!req) return null;
@@ -259,13 +243,17 @@ export function ConfirmHost() {
   return (
     <div
       className="fixed inset-0 z-[75] flex items-end justify-center bg-black/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4 dark:bg-black/65"
-      onMouseDown={() => finish(false)}
+      onMouseDown={() => {
+        if (ref.current && isTopLayer(ref.current)) finish(false);
+      }}
     >
       <div
+        ref={ref}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="rb-confirm-title"
         aria-describedby="rb-confirm-desc"
+        tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
         className="rb-float rb-pop w-full rounded-t-2xl border border-line bg-raised p-5 outline-none sm:max-w-[26rem] sm:rounded-2xl"
       >
