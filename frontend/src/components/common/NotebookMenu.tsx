@@ -304,6 +304,7 @@ function FontSection() {
       <div className="my-1 border-t border-line" />
       <button
         type="button"
+        role="menuitem"
         aria-expanded={open}
         aria-controls="nb-font-options"
         onClick={() => setOpen((v) => !v)}

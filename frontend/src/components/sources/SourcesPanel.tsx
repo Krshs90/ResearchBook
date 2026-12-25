@@ -958,6 +958,7 @@ function FolderPicker({
     <div className="w-56">
       <button
         type="button"
+        role="menuitem"
         onClick={onBack}
         className="mb-1 inline-flex cursor-pointer items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-medium text-fg-3 transition hover:bg-subtle hover:text-fg"
       >
@@ -989,7 +990,7 @@ function FolderPicker({
         {creating ? (
           <NewFolderInput onCancel={() => setCreating(false)} onSubmit={async (name) => { await onCreate(name); setCreating(false); }} />
         ) : (
-          <button type="button" className={menuItem} onClick={() => setCreating(true)}>
+          <button type="button" role="menuitem" className={menuItem} onClick={() => setCreating(true)}>
             <FolderPlus className="size-3.5 text-fg-3" /> {t("Thư mục mới…")}
           </button>
         )}

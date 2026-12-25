@@ -168,6 +168,7 @@ export function ModelPicker({
             {canSaveDefault && (
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   onSaveDefault(value);
                   close();
@@ -181,6 +182,7 @@ export function ModelPicker({
             <Link
               to="/settings"
               state={settingsFrom}
+              role="menuitem"
               onClick={close}
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-fg-2 transition hover:bg-subtle hover:text-fg"
             >

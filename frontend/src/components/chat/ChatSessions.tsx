@@ -132,6 +132,7 @@ export function ChatSessionMenu({ sessions, activeId, disabled, onSelect, onNew,
                 </button>
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setDraft(s.title ?? "");
                     setEditing(s.id);
@@ -144,6 +145,7 @@ export function ChatSessionMenu({ sessions, activeId, disabled, onSelect, onNew,
                 </button>
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     close();
                     void onDelete(s);
