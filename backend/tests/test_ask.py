@@ -143,6 +143,9 @@ def test_map_ask_citations_ignores_value_ranges():
     cites, invalid = map_ask_citations("Tuổi trong khoảng [18, 60] theo [1].", [src])
     assert [c["n"] for c in cites] == [1] and invalid == []
 
+    cites, invalid = map_ask_citations("Code: `data[1] [99]`. Bad citation [98].", [src])
+    assert cites == [] and invalid == [98]
+
 
 def test_ask_works_when_model_has_no_context_or_output_limit(client, tmp_path):
     """Model tự thêm có thể để trống context_window và max_output_tokens: vẫn trả lời, như chat thường."""
