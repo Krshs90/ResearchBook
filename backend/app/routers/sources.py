@@ -118,7 +118,10 @@ def safe_filename(name: str) -> str:
     name = unicodedata.normalize("NFC", name or "")
     name = PurePath(name.replace("\\", "/")).name
     name = re.sub(r"[\x00-\x1f\x7f]", "", name).strip()
-    return name[:200] or "tai-lieu"
+    if len(name) > 200:  # shorten the part before the extension, so the file type is still known
+        stem, ext = os.path.splitext(name)
+        name = stem[: 200 - len(ext)].rstrip() + ext if len(ext) <= 20 else name[:200]
+    return name or "tai-lieu"
 
 
 def _title_from_filename(name: str) -> str:

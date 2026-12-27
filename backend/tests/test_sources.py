@@ -198,6 +198,15 @@ def test_filename_path_is_sanitized(client, notebook):
     assert src["original_name"] == "evil.txt"
 
 
+def test_long_filename_keeps_its_extension(client, notebook):
+    res = upload(client, notebook["id"], ("a" * 236 + ".txt", b"Hello world", "text/plain"))
+    assert res.status_code == 201, res.text
+    source = res.json()["created"][0]
+    assert source["type"] == "txt"
+    assert source["original_name"] == "a" * 196 + ".txt"
+    assert source["title"] == "a" * 196
+
+
 # ------------------------------------------------------------------ DOCX / TXT / MD
 
 
