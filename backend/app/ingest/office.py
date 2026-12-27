@@ -1,7 +1,7 @@
 """Trích văn bản từ PowerPoint (.pptx) và Excel (.xlsx) - đọc thẳng file ZIP + XML.
 
 Không dùng python-pptx / openpyxl (nặng hơn, thêm phụ thuộc). lxml đã có sẵn (đi kèm
-python-docx). Chỉ lấy CHỮ: tiêu đề, nội dung khung chữ, bảng, ghi chú của slide; giá trị ô của
+python-docx). Chỉ lấy CHỮ: tiêu đề, nội dung khung chữ, bảng, SmartArt, ghi chú của slide; giá trị ô của
 bảng tính. Ảnh, biểu đồ, công thức tính không được đọc (ảnh trong slide: dùng "đọc chữ bằng AI"
 bằng cách xuất slide ra PDF).
 
@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import re
 import zipfile
+import zlib
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
 from ..i18n import tr
@@ -23,6 +25,7 @@ NS = {
     "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
     "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
     "s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+    "dgm": "http://schemas.openxmlformats.org/drawingml/2006/diagram",
     "rel": "http://schemas.openxmlformats.org/package/2006/relationships",
 }
 MAX_XML_BYTES = 50 * 1024 * 1024     # chống "zip bomb": mỗi phần XML giải nén tối đa 50 MB
@@ -95,8 +98,33 @@ def _cell_text(tc) -> str:
     return " ".join(p for p in (_para_text(para) for para in tc.iter(_A_P)) if p)
 
 
-def _shape_texts(root) -> tuple[str | None, list[str]]:
-    """(tiêu đề, các đoạn chữ) của một slide, theo thứ tự xuất hiện."""
+def _smartart_texts(root) -> list[str]:
+    """Text of a SmartArt drawing (ppt/diagrams/data*.xml): each point, followed by its sub-points."""
+    points = {pt.get("modelId"): pt for pt in root.iterfind("dgm:ptLst/dgm:pt", NS)}
+    children: dict[str | None, list[tuple[int, str | None]]] = {}
+    for cxn in root.iterfind("dgm:cxnLst/dgm:cxn", NS):
+        if cxn.get("type", "parOf") == "parOf":
+            order = cxn.get("srcOrd") or ""
+            children.setdefault(cxn.get("srcId"), []).append((int(order) if order.isdecimal() else 0, cxn.get("destId")))
+    lines: list[str] = []
+    seen: set[str | None] = set()
+    # Start at the root of the drawing; points that nothing links to follow in file order.
+    for start in sorted(points, key=lambda i: points[i].get("type") != "doc"):
+        stack = [start]
+        while stack:
+            pid = stack.pop()
+            if pid in seen or pid not in points:
+                continue
+            seen.add(pid)
+            text = " ".join(t for t in map(_para_text, points[pid].iterfind("dgm:t/a:p", NS)) if t)
+            if text:
+                lines.append("- " + text)
+            stack.extend(c for _, c in reversed(sorted(children.get(pid, []), key=lambda x: x[0])))
+    return lines
+
+
+def _shape_texts(root, smartart: Callable[[str], list[str]] | None = None) -> tuple[str | None, list[str]]:
+    """(tiêu đề, các đoạn chữ) của một slide, theo thứ tự xuất hiện. smartart: rId -> text of that drawing."""
     title = None
     lines: list[str] = []
     for sp in root.iter(f"{{{NS['p']}}}sp", f"{{{NS['p']}}}graphicFrame"):
@@ -107,6 +135,9 @@ def _shape_texts(root) -> tuple[str | None, list[str]]:
                 cells = [_cell_text(tc) for tc in tr.findall("a:tc", NS)]
                 if any(cells):
                     lines.append("| " + " | ".join(cells) + " |")
+            rel_ids = sp.find(".//dgm:relIds", NS)
+            if smartart and rel_ids is not None:
+                lines += smartart(rel_ids.get(f"{{{NS['r']}}}dm") or "")
             continue
         for para in sp.iter(_A_P):
             text = _para_text(para)
@@ -118,6 +149,18 @@ def _shape_texts(root) -> tuple[str | None, list[str]]:
                 bullet = para.find("a:pPr/a:buNone", NS) is None and not is_title
                 lines.append(("- " if bullet and ph is not None else "") + text)
     return title, lines
+
+
+def _read_smartart(z: zipfile.ZipFile, part: str | None) -> list[str]:
+    from lxml import etree
+
+    if not part:
+        return []
+    try:
+        root = _xml(z, part)
+    except (etree.XMLSyntaxError, zipfile.BadZipFile, zlib.error):
+        return []
+    return _smartart_texts(root) if root is not None else []
 
 
 def extract_pptx(path: Path) -> ExtractedDoc:
@@ -136,8 +179,13 @@ def extract_pptx(path: Path) -> ExtractedDoc:
             root = _xml(z, slide)
             if root is None:
                 continue
-            title, lines = _shape_texts(root)
-            notes_part = next((t for t in _rels(z, slide).values() if "notesSlide" in t), None)
+            slide_rels = _rels(z, slide)
+
+            def smartart(rid: str, slide_rels: dict[str, str] = slide_rels) -> list[str]:
+                return _read_smartart(z, slide_rels.get(rid))
+
+            title, lines = _shape_texts(root, smartart)
+            notes_part = next((t for t in slide_rels.values() if "notesSlide" in t), None)
             notes: list[str] = []
             if notes_part:
                 nroot = _xml(z, notes_part)

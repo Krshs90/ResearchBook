@@ -327,6 +327,94 @@ def test_line_breaks_do_not_glue_words_in_html_epub_and_pptx(tmp_path):
     assert "| Mức phạt Từ 1 triệu | Research Book |" in pptx_doc.text
 
 
+def test_pptx_reads_smartart_text_in_order(tmp_path):
+    ns = (
+        'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+        'xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram"'
+    )
+
+    def rels(rid, target):
+        return ('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                f'<Relationship Id="{rid}" Target="{target}"/></Relationships>')
+
+    def point(pid, text, kind="node"):
+        return f'<dgm:pt modelId="{pid}" type="{kind}"><dgm:t><a:p><a:r><a:t>{text}</a:t></a:r></a:p></dgm:t></dgm:pt>'
+
+    def link(cid, src, dest, order, kind="parOf"):
+        return f'<dgm:cxn modelId="{cid}" type="{kind}" srcId="{src}" destId="{dest}" srcOrd="{order}"/>'
+
+    slide = (
+        f"<p:sld {ns}><p:cSld><p:spTree>"
+        '<p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:txBody>'
+        "<a:p><a:r><a:t>Quy trình tuyển dụng</a:t></a:r></a:p></p:txBody></p:sp>"
+        '<p:graphicFrame><a:graphic><a:graphicData><dgm:relIds r:dm="rId2"/></a:graphicData></a:graphic>'
+        "</p:graphicFrame></p:spTree></p:cSld></p:sld>"
+    )
+    # The file order differs from the order on the slide, which is stored in srcOrd.
+    data = (
+        f'<dgm:dataModel {ns}><dgm:ptLst><dgm:pt modelId="0" type="doc"/>'
+        + point("3", "Ký hợp đồng") + point("1", "Đăng tin") + point("2", "Phỏng vấn") + point("4", "Vòng 1")
+        + point("9", "", "pres")
+        + "</dgm:ptLst><dgm:cxnLst>"
+        + link("c3", "0", "3", 2) + link("c1", "0", "1", 0) + link("c2", "0", "2", 1) + link("c4", "2", "4", 0)
+        + link("c5", "4", "2", 0) + link("c9", "3", "9", 0, "presOf")
+        + "</dgm:cxnLst></dgm:dataModel>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("ppt/presentation.xml", f"<p:presentation {ns}><p:sldIdLst><p:sldId id=\"256\" r:id=\"rId1\"/>"
+                                           "</p:sldIdLst></p:presentation>")
+        z.writestr("ppt/_rels/presentation.xml.rels", rels("rId1", "slides/slide1.xml"))
+        z.writestr("ppt/slides/slide1.xml", slide)
+        z.writestr("ppt/slides/_rels/slide1.xml.rels", rels("rId2", "../diagrams/data1.xml"))
+        z.writestr("ppt/diagrams/data1.xml", data)
+    doc = extract_file(_write(tmp_path, "smartart.pptx", buf.getvalue()), "pptx")
+    assert doc.text == (
+        "# Slide 1: Quy trình tuyển dụng\n- Đăng tin\n- Phỏng vấn\n- Vòng 1\n- Ký hợp đồng"
+    )
+
+
+def _pptx_with_smartart(data: str) -> bytes:
+    ns = (
+        'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+        'xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram"'
+    )
+    rels = ('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Target="{}"/></Relationships>')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("ppt/presentation.xml", f'<p:presentation {ns}><p:sldIdLst><p:sldId id="256" r:id="rId1"/>'
+                                           "</p:sldIdLst></p:presentation>")
+        z.writestr("ppt/_rels/presentation.xml.rels", rels.format("slides/slide1.xml"))
+        z.writestr("ppt/slides/slide1.xml", (
+            f"<p:sld {ns}><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Quy trình tuyển dụng</a:t></a:r></a:p>"
+            '</p:txBody></p:sp><p:graphicFrame><dgm:relIds r:dm="rId1"/></p:graphicFrame></p:spTree></p:cSld></p:sld>'))
+        z.writestr("ppt/slides/_rels/slide1.xml.rels", rels.format("../diagrams/data1.xml"))
+        z.writestr("ppt/diagrams/data1.xml", data.replace("NS", ns))
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("order", ['srcOrd="0"', ""])
+def test_pptx_smartart_without_order_numbers_keeps_the_file_order(tmp_path, order):
+    points = "".join(f'<dgm:pt modelId="{i}"><dgm:t><a:p><a:r><a:t>Bước {i}</a:t></a:r></a:p></dgm:t></dgm:pt>'
+                     for i in (1, 2, 3))
+    links = "".join(f'<dgm:cxn modelId="c{i}" srcId="0" destId="{i}" {order}/>' for i in (1, 2, 3))
+    data = (f'<dgm:dataModel NS><dgm:ptLst><dgm:pt modelId="0" type="doc"/>{points}</dgm:ptLst>'
+            f"<dgm:cxnLst>{links}</dgm:cxnLst></dgm:dataModel>")
+    doc = extract_file(_write(tmp_path, "order.pptx", _pptx_with_smartart(data)), "pptx")
+    assert doc.text == "# Slide 1\nQuy trình tuyển dụng\n- Bước 1\n- Bước 2\n- Bước 3"
+
+
+@pytest.mark.parametrize("data", ["", "<dgm:dataModel NS><dgm:ptLst>"])
+def test_pptx_with_damaged_smartart_keeps_the_rest_of_the_text(tmp_path, data):
+    doc = extract_file(_write(tmp_path, "damaged.pptx", _pptx_with_smartart(data)), "pptx")
+    assert doc.text == "# Slide 1\nQuy trình tuyển dụng"
+
+
 @pytest.mark.parametrize("name,kind,data,msg", [
     ("x.odt", "odt", _odf("odt", "<text:p>x</text:p>", encrypted=True), "mật khẩu"),
     ("x.odt", "odt", _odf("ods", "<table:table/>"), "OpenDocument (.odt)"),          # .ods đổi đuôi thành .odt
