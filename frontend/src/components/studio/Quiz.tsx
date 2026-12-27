@@ -4,7 +4,7 @@ import type { Citation } from "../../api/types";
 import { t, tr } from "../../i18n";
 import { AnswerMarkdown } from "../chat/MessageView";
 import { Button } from "../common/ui";
-import { QUIZ_ANSWER, QUIZ_EXPLAIN, QUIZ_SPLIT } from "./markers";
+import { parseQuiz } from "./parseQuiz";
 
 /**
  * Bài kiểm tra trắc nghiệm do AI soạn (ghi chú loại "quiz"). AI viết theo định dạng cố định (nhãn theo ngôn ngữ
@@ -19,62 +19,6 @@ import { QUIZ_ANSWER, QUIZ_EXPLAIN, QUIZ_SPLIT } from "./markers";
  * điểm, xem đáp án đúng + giải thích (trích dẫn bấm được). Đọc không được (AI viết sai định dạng):
  * hiện nguyên văn như ghi chú thường.
  */
-
-export interface QuizQuestion {
-  n: number;
-  question: string;
-  options: { key: "A" | "B" | "C" | "D"; text: string }[];
-  answer: "A" | "B" | "C" | "D" | null;
-  explanation: string;
-}
-
-const KEYS = ["A", "B", "C", "D"] as const;
-
-export function parseQuiz(markdown: string): QuizQuestion[] {
-  const blocks = markdown.replace(/\r\n/g, "\n").split(QUIZ_SPLIT);
-  const out: QuizQuestion[] = [];
-  // split có nhóm bắt: [trước, số, nội dung, số, nội dung...]
-  for (let i = 1; i < blocks.length; i += 2) {
-    const n = Number(blocks[i]);
-    const body = blocks[i + 1] ?? "";
-    const lines = body.split("\n");
-    const qLines: string[] = [];
-    const options: QuizQuestion["options"] = [];
-    let answer: QuizQuestion["answer"] = null;
-    const explain: string[] = [];
-    let mode: "q" | "opt" | "exp" = "q";
-    for (const raw of lines) {
-      const line = raw.trim();
-      if (!line) continue;
-      // Dòng đầu tiên luôn là nội dung câu hỏi (kể cả khi mở đầu bằng "Giải thích…", "Explanation…").
-      const first = mode === "q" && !qLines.length;
-      // Tiếng Trung có thể viết "A．" / "A、" / "A：" (dấu toàn khổ).
-      const opt = line.match(/^(?:[-*]\s*)?\*{0,2}([ABCD])\*{0,2}\s*[.)\]:．、：）]\s*(.+)$/);
-      const ans = first ? null : line.match(QUIZ_ANSWER);
-      const exp = first ? null : line.match(QUIZ_EXPLAIN);
-      if (ans) {
-        answer = ans[1].toUpperCase() as QuizQuestion["answer"];
-        mode = "exp";
-      } else if (exp) {
-        if (exp[1]) explain.push(exp[1]);
-        mode = "exp";
-      } else if (opt && mode !== "exp" && options.length < 4 && opt[1] === KEYS[options.length]) {
-        options.push({ key: opt[1] as QuizQuestion["options"][number]["key"], text: opt[2].trim() });
-        mode = "opt";
-      } else if (mode === "q") {
-        qLines.push(line);
-      } else if (mode === "exp") {
-        explain.push(line);
-      } else if (options.length) {
-        options[options.length - 1].text += " " + line;
-      }
-    }
-    if (qLines.length && options.length === 4) {
-      out.push({ n: Number.isFinite(n) ? n : out.length + 1, question: qLines.join(" "), options, answer, explanation: explain.join("\n") });
-    }
-  }
-  return out;
-}
 
 export function QuizView({
   content,
