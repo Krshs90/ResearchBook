@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { BookOpen, Loader2, LockKeyhole, Search, SearchX } from "lucide-react";
 import { api } from "../../api/client";
+import { globalSearchKey, submitGlobalSearch } from "../../api/globalSearch";
 import type { GlobalSearchHit } from "../../api/types";
 import { t } from "../../i18n";
 import { fold } from "../../lib/fold";
@@ -72,10 +73,9 @@ export function GlobalSearchDialog({ initialQuery = "", onClose }: { initialQuer
   const [input, setInput] = useState(initialQuery);
   const [query, setQuery] = useState(initialQuery.trim());
   const search = useQuery({
-    queryKey: ["global-search", query],
+    queryKey: [...globalSearchKey, query],
     queryFn: () => api.searchAll(query),
     enabled: !!query,
-    staleTime: 30_000,
   });
   const words = terms(query);
   const data = search.data;
@@ -91,7 +91,7 @@ export function GlobalSearchDialog({ initialQuery = "", onClose }: { initialQuer
         className="flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          setQuery(input.trim());
+          submitGlobalSearch(input, query, setQuery, search.refetch);
         }}
       >
         <div className="relative min-w-0 flex-1">

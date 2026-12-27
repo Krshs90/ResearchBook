@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ClipboardPaste, FileUp, Link2, Loader2, Upload } from "lucide-react";
 import { api } from "../../api/client";
+import { invalidateGlobalSearch } from "../../api/globalSearch";
 import { keys } from "../../api/hooks";
 import type { Source } from "../../api/types";
 import { t } from "../../i18n";
@@ -17,6 +18,7 @@ export async function uploadSourceFiles(
   files: File[],
 ): Promise<string> {
   const r = await api.uploadSources(notebookId, files);
+  await invalidateGlobalSearch(qc);
   await qc.invalidateQueries({ queryKey: keys.sources(notebookId) });
   await qc.invalidateQueries({ queryKey: keys.notebook(notebookId) });
   if (r.rejected.length) throw new Error(r.rejected.map((x) => `${x.filename}: ${x.error}`).join("\n"));
@@ -74,6 +76,7 @@ export default function AddSourceDialog({
   const fileHelp = useId();
 
   const done = async (message: string) => {
+    await invalidateGlobalSearch(qc);
     await qc.invalidateQueries({ queryKey: keys.sources(notebookId) });
     await qc.invalidateQueries({ queryKey: keys.notebook(notebookId) });
     toast(message);

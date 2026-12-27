@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../../api/client";
+import { invalidateGlobalSearch } from "../../api/globalSearch";
 import { keys, useSources } from "../../api/hooks";
 import type { Source, SourceFolder } from "../../api/types";
 import { N, fmtNum, locale, t, tr } from "../../i18n";
@@ -149,7 +150,10 @@ export default function SourcesPanel({
     writeLocal("rb-sources-sort", k);
   };
 
-  const refresh = () => qc.invalidateQueries({ queryKey: keys.sources(notebookId) });
+  const refresh = () => Promise.all([
+    qc.invalidateQueries({ queryKey: keys.sources(notebookId) }),
+    invalidateGlobalSearch(qc),
+  ]);
   const applyFolders = (list: SourceFolder[]) => qc.setQueryData(keys.folders(notebookId), list);
   const setEnabled = (src: Source, enabled: boolean) => {
     void qc.cancelQueries({ queryKey: keys.sources(notebookId) });
