@@ -76,6 +76,7 @@ export function GlobalSearchDialog({ initialQuery = "", onClose }: { initialQuer
     queryKey: [...globalSearchKey, query],
     queryFn: () => api.searchAll(query),
     enabled: !!query,
+    staleTime: 0,
   });
   const words = terms(query);
   const data = search.data;
