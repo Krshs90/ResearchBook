@@ -1,4 +1,5 @@
 import { MATH_BEFORE } from "../../lib/citations";
+import { stripNodeMarks } from "../../lib/mindMapText";
 import { useEffect, useMemo, useRef } from "react";
 import type { IPureNode } from "markmap-common";
 import { Markmap } from "markmap-view";
@@ -33,7 +34,7 @@ function nodeHtml(raw: string): string {
     cites.push(nums.replace(/\s+/g, ""));
     return "";
   });
-  let html = escapeHtml(text.replace(/[`_]/g, "").trim());
+  let html = escapeHtml(stripNodeMarks(text).trim());
   html = html.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*/g, "");
   if (cites.length) html += ` <sup class="rb-mm-cite">${escapeHtml(cites.join(","))}</sup>`;
   return html;
