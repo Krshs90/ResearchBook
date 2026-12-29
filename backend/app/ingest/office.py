@@ -221,6 +221,26 @@ def _col_index(ref: str) -> int:
     return max(n - 1, 0)
 
 
+def _xlsx_text(el) -> str:
+    """Đọc chữ trong thẻ <si> hoặc <is>, bỏ phần phiên âm (<rPh> / furigana)."""
+    rph = f"{{{NS['s']}}}rPh"
+    t_tag = f"{{{NS['s']}}}t"
+    parts: list[str] = []
+
+    def collect(node) -> None:
+        if node.tag == rph:
+            return
+        if node.tag == t_tag:
+            if node.text:
+                parts.append(node.text)
+            return
+        for child in node:
+            collect(child)
+
+    collect(el)
+    return "".join(parts)
+
+
 def extract_xlsx(path: Path) -> ExtractedDoc:
     with _open(path, "Excel") as z:
         wb = _xml(z, "xl/workbook.xml")
@@ -231,7 +251,7 @@ def extract_xlsx(path: Path) -> ExtractedDoc:
         sst = _xml(z, "xl/sharedStrings.xml")
         if sst is not None:
             for si in sst.findall("s:si", NS):
-                shared.append("".join(t.text or "" for t in si.iter(f"{{{NS['s']}}}t")))
+                shared.append(_xlsx_text(si))
         blocks: list[str] = []
         cells_total = 0
         truncated = False
@@ -256,7 +276,7 @@ def extract_xlsx(path: Path) -> ExtractedDoc:
                         idx = int(v.text)
                         val = shared[idx] if idx < len(shared) else ""
                     elif t == "inlineStr":
-                        val = "".join(x.text or "" for x in c.iter(f"{{{NS['s']}}}t"))
+                        val = _xlsx_text(c)
                     else:
                         val = v.text if v is not None and v.text else ""
                     val = " ".join(val.split())
