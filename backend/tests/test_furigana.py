@@ -115,7 +115,7 @@ def test_word_extract_docx_with_ruby(tmp_path: Path):
     from app.ingest.word import extract_docx
 
     doc = docx.Document()
-    p = doc.add_paragraph("これはテスト用の日本語の文章です。")
+    p = doc.add_paragraph("これはテスト用の日本語の文章です。確認のために十分な長さがあります。")
     p._p.append(
         parse_xml(
             '<w:ruby xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
