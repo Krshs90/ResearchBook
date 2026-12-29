@@ -197,9 +197,32 @@ def add_missing_env_keys(env: Path, example: Path) -> None:
            keys=", ".join(added)))
 
 
+def venv_python_works(py: Path | None = None, require_pip: bool | None = None) -> bool:
+    """Kiểm tra Python trong venv có chạy được không (và có pip khi không dùng uv)."""
+    py = VENV_PY if py is None else py
+    if not py.exists():
+        return False
+    need_pip = (not UV) if require_pip is None else require_pip
+    probe = "import sys, pip" if need_pip else "import sys"
+    try:
+        r = subprocess.run(
+            [str(py), "-c", probe],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+        )
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def ensure_venv() -> None:
     """Môi trường Python riêng + thư viện LÕI (requirements.txt). Phần nặng tuỳ chọn (bộ đọc hiểu chạy trên máy) cài
     ở Cài đặt → Bộ cài (backend/app/services/addons.py)."""
+    if VENV.exists() and not venv_python_works():
+        say(tr("Môi trường Python bị hỏng — đang xoá và tạo lại. "
+               "Các bộ cài thêm (nếu có) sẽ cần cài lại trong Cài đặt → Bộ cài."))
+        shutil.rmtree(VENV)
     if not VENV_PY.exists():
         if UV:
             run([UV, "venv", str(VENV), "--python", sys.executable, "--quiet"], ROOT, tr("Tạo môi trường Python"), "venv")

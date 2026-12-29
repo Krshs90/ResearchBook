@@ -618,7 +618,11 @@ function rememberPython(py) {
 function venvReady() {
   try {
     const want = crypto.createHash("sha256").update(fs.readFileSync(path.join(PKG_DIR, "backend", "requirements.txt"))).digest("hex");
-    return fs.existsSync(VENV_PY) && fs.readFileSync(path.join(HOME, "venv", ".requirements.sha256"), "utf8").trim() === want;
+    if (!fs.existsSync(VENV_PY) || fs.readFileSync(path.join(HOME, "venv", ".requirements.sha256"), "utf8").trim() !== want) {
+      return false;
+    }
+    const r = spawnSync(VENV_PY, ["-c", "import sys"], { stdio: "ignore", timeout: 15000 });
+    return r.status === 0;
   } catch {
     return false;
   }
