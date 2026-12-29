@@ -181,6 +181,40 @@ def test_rate_limit_retries_with_smaller_batches_and_logs_cost(voyage_nb, monkey
         conn.close()
 
 
+@pytest.mark.parametrize("bad_item", [
+    {"index": 1, "embedding": _vec(1024, 0, 0)},
+    {"index": 1, "embedding": _vec(1024, math.nan)},
+    {"index": 1, "embedding": _vec(1024, math.inf)},
+    {"index": 0, "embedding": _vec(1024)},  # duplicate
+    {"index": 2, "embedding": _vec(1024)},  # missing 1
+    {"embedding": _vec(1024)},
+])
+def test_invalid_batch_is_not_saved(voyage_nb, monkeypatch, bad_item):
+    data = _openai_like(2, 1024, {})
+    data["data"][0] = bad_item
+    monkeypatch.setattr(Embedder, "_post", lambda *args: data)
+    conn = connect()
+    try:
+        assert embed_pending(voyage_nb, max_chunks=2) == 0
+        assert choice.coverage(conn, voyage_nb)[2] == {}
+        assert index_status(conn, voyage_nb)["notice"] == "retry"
+
+        data = _openai_like(2, 1024, {})
+        assert embed_pending(voyage_nb, max_chunks=2) == 0  # still cooling down
+        embedding.clear_errors(voyage_nb)
+        assert embed_pending(voyage_nb, max_chunks=2) == 2
+    finally:
+        conn.close()
+
+
+def test_truncation_checks_the_full_response_and_the_retained_norm():
+    emb = Embedder("openrouter", "qwen/qwen3-embedding-8b", "sk-or", "https://or.test/api/v1", 1024)
+    with pytest.raises(EmbeddingError):
+        emb._check([_vec(1024) + [math.nan]], 1)
+    with pytest.raises(EmbeddingError):
+        emb._check([_vec(1024, 0, 0) + [1.0]], 1)
+
+
 def test_rejected_key_is_reported_and_not_retried_until_fixed(voyage_nb, monkeypatch):
     calls = []
 
@@ -373,6 +407,18 @@ def test_openrouter_context_regroups_flat_response():
     assert out[1][0][0] == pytest.approx(2 / math.sqrt(4 + 9))  # nhóm 2: (2, 3)
     with pytest.raises(EmbeddingError, match="không hỗ trợ đọc theo ngữ cảnh"):
         Embedder("openrouter", "qwen/qwen3-embedding-8b", "k", "https://x", 1024).embed_groups([["a"]])
+
+
+def test_context_responses_cannot_drop_extra_vectors(monkeypatch):
+    emb = Embedder("openrouter", "perplexity/pplx-embed-v2-context-0.6b", "sk-or", "https://or.test/api/v1", 1024)
+    monkeypatch.setattr(Embedder, "_post", lambda *args: _openai_like(3, 1024, {}))
+    with pytest.raises(EmbeddingError):
+        emb.embed_groups([["a"], ["b"]])
+
+    emb = Embedder("voyage", "voyage-context-4", "pa-KEY", "https://voyage.test/v1", 1024)
+    monkeypatch.setattr(Embedder, "_post", lambda *args: {"data": [{"index": 0, **_openai_like(2, 1024, {})}]})
+    with pytest.raises(EmbeddingError):
+        emb.embed(["a"], query=True)
 
 
 def test_contextual_reading_sends_consecutive_groups_per_source(voyage_nb, monkeypatch):
