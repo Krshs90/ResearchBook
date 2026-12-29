@@ -315,6 +315,87 @@ try {
     for (const kept of ["đặt tên notebook nb1 -> [đã xoá]", "đặt tên notebook nb2 -> [đã xoá]", "dòng sau vẫn còn"]) assert.ok(body.includes(kept), kept);
   });
 
+  {
+    const vm = require("vm");
+    const https = require("https");
+    const tls = require("tls");
+    const src = fs.readFileSync(CLI, "utf8");
+    const start = src.indexOf("const LOCAL_HOSTS =");
+    const end = src.indexOf("async function getText(");
+    assert.ok(start > 0 && end > start);
+
+    const seen = [];
+    const proxySrv = http.createServer((req, res) => {
+      seen.push(`GET ${req.url}`);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ via: "proxy" }));
+    });
+    proxySrv.on("connect", (req, clientSocket) => {
+      seen.push(`CONNECT ${req.url}`);
+      clientSocket.write("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+      clientSocket.destroy();
+    });
+    const proxyUrl = await new Promise((resolve) =>
+      proxySrv.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${proxySrv.address().port}`))
+    );
+    const localSrv = http.createServer((req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ via: "direct" }));
+    });
+    const localUrl = await new Promise((resolve) =>
+      localSrv.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${localSrv.address().port}`))
+    );
+
+    try {
+      const ctx = {
+        http,
+        https,
+        tls,
+        URL,
+        Buffer,
+        spawnSync,
+        IS_WIN: process.platform === "win32",
+        t: (s) => s,
+        process: { env: { HTTPS_PROXY: proxyUrl, HTTP_PROXY: proxyUrl, NO_PROXY: "internal.example,.local.test" } },
+      };
+      vm.runInNewContext(src.slice(start, end), ctx);
+
+      check("proxy: bỏ qua localhost, 127.0.0.1 và NO_PROXY", () => {
+        assert.strictEqual(ctx.proxyFor("http://127.0.0.1:8000/api/health"), null);
+        assert.strictEqual(ctx.proxyFor("http://localhost:8000/api/health"), null);
+        assert.strictEqual(ctx.proxyFor("https://internal.example/file"), null);
+        assert.strictEqual(ctx.proxyFor("https://api.local.test/x"), null);
+        assert.strictEqual(ctx.proxyFor("https://registry.npmjs.org/researchbook/latest").origin, proxyUrl);
+        assert.strictEqual(ctx.proxyFor("https://example.com/a", { npm_config_https_proxy: "" }), null);
+      });
+
+      const proxiedRes = await ctx.get("http://external.example/latest", 5000);
+      let proxiedBody = "";
+      for await (const chunk of proxiedRes) proxiedBody += chunk;
+      const directRes = await ctx.get(`${localUrl}/api/health`, 5000);
+      let directBody = "";
+      for await (const chunk of directRes) directBody += chunk;
+      let connectErr = null;
+      try {
+        await ctx.get("https://github.com/astral-sh/uv", 5000);
+      } catch (err) {
+        connectErr = err;
+      }
+
+      check("proxy: đi qua proxy cho URL ngoài, CONNECT cho https và đi thẳng cho 127.0.0.1", () => {
+        assert.deepStrictEqual(JSON.parse(proxiedBody), { via: "proxy" });
+        assert.deepStrictEqual(JSON.parse(directBody), { via: "direct" });
+        assert.ok(seen.includes("GET http://external.example/latest"), seen.join(", "));
+        assert.ok(seen.includes("CONNECT github.com:443"), seen.join(", "));
+        assert.ok(seen.every((line) => !line.includes("/api/health")), seen.join(", "));
+        assert.ok(connectErr && /502/.test(connectErr.message), String(connectErr));
+      });
+    } finally {
+      proxySrv.close();
+      localSrv.close();
+    }
+  }
+
   console.log(`\n${passed} kiểm tra đạt.`);
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

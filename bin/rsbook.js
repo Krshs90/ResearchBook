@@ -28,6 +28,7 @@ const path = require("path");
 const crypto = require("crypto");
 const http = require("http");
 const https = require("https");
+const tls = require("tls");
 const readline = require("readline");
 const { spawn, spawnSync } = require("child_process");
 
@@ -431,23 +432,169 @@ function uvAsset() {
   return null;
 }
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+let _npmProxyCache;
+
+function readNpmProxy() {
+  if (_npmProxyCache !== undefined) return _npmProxyCache;
+  const pick = (v) => (v && v !== "null" && v !== "undefined" ? v.trim() : "");
+  let httpsProxy = pick(process.env.npm_config_https_proxy || process.env.NPM_CONFIG_HTTPS_PROXY);
+  let httpProxy = pick(process.env.npm_config_http_proxy || process.env.NPM_CONFIG_HTTP_PROXY || process.env.npm_config_proxy || process.env.NPM_CONFIG_PROXY);
+  if (!httpsProxy && !httpProxy) {
+    try {
+      const r = spawnSync(IS_WIN ? "npm.cmd" : "npm", ["config", "get", "https-proxy", "proxy"], {
+        encoding: "utf8",
+        timeout: 5000,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      if (r.status === 0 && r.stdout) {
+        const lines = r.stdout.trim().split(/\r?\n/);
+        const vals = {};
+        for (const line of lines) {
+          const m = line.match(/^(https-proxy|proxy)=(.*)$/);
+          if (m) vals[m[1]] = pick(m[2]);
+        }
+        httpsProxy = vals["https-proxy"] || "";
+        httpProxy = vals.proxy || "";
+      }
+    } catch {
+      /* bỏ qua nếu không gọi được npm */
+    }
+  }
+  _npmProxyCache = { https: httpsProxy, http: httpProxy };
+  return _npmProxyCache;
+}
+
+function bypassProxy(target, noProxyRaw) {
+  const host = target.hostname.toLowerCase();
+  if (LOCAL_HOSTS.has(host)) return true;
+  if (!noProxyRaw) return false;
+  const port = target.port || (target.protocol === "https:" ? "443" : "80");
+  for (const part of noProxyRaw.split(",")) {
+    const rule = part.trim().toLowerCase();
+    if (!rule) continue;
+    if (rule === "*") return true;
+    const colon = rule.lastIndexOf(":");
+    const hasPort = colon > 0 && !rule.endsWith("]") && /^\d+$/.test(rule.slice(colon + 1));
+    const ruleHost = (hasPort ? rule.slice(0, colon) : rule).replace(/^\./, "");
+    const rulePort = hasPort ? rule.slice(colon + 1) : null;
+    if (rulePort && rulePort !== port) continue;
+    if (host === ruleHost || host.endsWith("." + ruleHost)) return true;
+  }
+  return false;
+}
+
+function parseProxyUrl(raw) {
+  if (!raw || !raw.trim()) return null;
+  const trimmed = raw.trim();
+  try {
+    return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`);
+  } catch {
+    return null;
+  }
+}
+
+function proxyFor(url, env = process.env) {
+  let target;
+  try {
+    target = new URL(url);
+  } catch {
+    return null;
+  }
+  const noProxy = env.NO_PROXY || env.no_proxy || "";
+  if (bypassProxy(target, noProxy)) return null;
+  const isHttps = target.protocol === "https:";
+  const rawEnv = isHttps
+    ? env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy
+    : env.HTTP_PROXY || env.http_proxy;
+  if (rawEnv) return parseProxyUrl(rawEnv);
+  if (env !== process.env) return null;
+  const npmProxy = readNpmProxy();
+  return parseProxyUrl(isHttps ? npmProxy.https || npmProxy.http : npmProxy.http);
+}
+
+function proxyAuthHeader(proxy) {
+  if (!proxy.username && !proxy.password) return {};
+  const creds = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
+  return { "Proxy-Authorization": `Basic ${Buffer.from(creds).toString("base64")}` };
+}
+
 /**
- * GET (theo chuyển hướng), KHÔNG giữ kết nối mở. Không dùng fetch(): Node 24 trên Windows có thể báo
- * "Assertion failed ... async.c" khi thoát ngay sau fetch.
+ * GET (theo chuyển hướng), hỗ trợ HTTP(S)_PROXY / NO_PROXY / npm proxy, KHÔNG giữ kết nối mở. Không dùng fetch():
+ * Node 24 trên Windows có thể báo "Assertion failed ... async.c" khi thoát ngay sau fetch.
  */
 function get(url, timeoutMs = 30000, redirects = 5, headers = {}) {
   return new Promise((resolve, reject) => {
-    const mod = url.startsWith("https:") ? https : http;
-    const req = mod.get(url, { agent: false, headers: { "User-Agent": "rsbook", Accept: "*/*", ...headers } }, (res) => {
+    const baseHeaders = { "User-Agent": "rsbook", Accept: "*/*", ...headers };
+    const handleResponse = (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) {
         res.resume();
         resolve(get(new URL(res.headers.location, url).toString(), timeoutMs, redirects - 1, headers));
         return;
       }
       resolve(res);
+    };
+    const proxy = proxyFor(url);
+    if (!proxy) {
+      const mod = url.startsWith("https:") ? https : http;
+      const req = mod.get(url, { agent: false, headers: baseHeaders }, handleResponse);
+      req.setTimeout(timeoutMs, () => req.destroy(new Error(t("hết thời gian chờ"))));
+      req.on("error", reject);
+      return;
+    }
+    const target = new URL(url);
+    const pmod = proxy.protocol === "https:" ? https : http;
+    const proxyPort = proxy.port || (proxy.protocol === "https:" ? 443 : 80);
+    if (target.protocol !== "https:") {
+      const req = pmod.request(
+        {
+          hostname: proxy.hostname,
+          port: proxyPort,
+          path: target.toString(),
+          agent: false,
+          headers: { ...baseHeaders, Host: target.host, ...proxyAuthHeader(proxy) },
+        },
+        handleResponse
+      );
+      req.setTimeout(timeoutMs, () => req.destroy(new Error(t("hết thời gian chờ"))));
+      req.on("error", reject);
+      req.end();
+      return;
+    }
+    const targetPort = target.port || 443;
+    const authority = `${target.hostname}:${targetPort}`;
+    const connectReq = pmod.request({
+      hostname: proxy.hostname,
+      port: proxyPort,
+      method: "CONNECT",
+      path: authority,
+      agent: false,
+      headers: { Host: authority, ...proxyAuthHeader(proxy) },
     });
-    req.setTimeout(timeoutMs, () => req.destroy(new Error(t("hết thời gian chờ"))));
-    req.on("error", reject);
+    connectReq.setTimeout(timeoutMs, () => connectReq.destroy(new Error(t("hết thời gian chờ"))));
+    connectReq.on("error", reject);
+    connectReq.on("connect", (res, socket) => {
+      if (res.statusCode !== 200) {
+        socket.destroy();
+        reject(new Error(`Proxy CONNECT HTTP ${res.statusCode}`));
+        return;
+      }
+      const req = https.request(
+        {
+          hostname: target.hostname,
+          port: targetPort,
+          path: target.pathname + target.search,
+          headers: { ...baseHeaders, Host: target.host },
+          createConnection: () => tls.connect({ socket, servername: target.hostname }),
+          agent: false,
+        },
+        handleResponse
+      );
+      req.setTimeout(timeoutMs, () => req.destroy(new Error(t("hết thời gian chờ"))));
+      req.on("error", reject);
+      req.end();
+    });
+    connectReq.end();
   });
 }
 
@@ -583,6 +730,11 @@ async function ensureUv() {
   }
   if (problem) {
     bar.fail();
+    const viaProxy = proxyFor(base);
+    if (viaProxy) {
+      fail(t("Chưa tải được uv qua proxy {proxy}: {error}. Kiểm tra kết nối mạng và cấu hình proxy rồi chạy lại rsbook.",
+        { proxy: viaProxy.origin, error: problem.message }));
+    }
     fail(t("Chưa tải được uv: {error}. Kiểm tra kết nối mạng rồi chạy lại rsbook.", { error: problem.message }));
   }
   bar.done();
