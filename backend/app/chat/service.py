@@ -159,6 +159,43 @@ def _clip(text: str) -> str:
     return text[:HISTORY_MAX_CHARS_PER_MESSAGE] + "…"
 
 
+def trim_history(history: Sequence[ChatMessage], budget_tokens: int) -> list[ChatMessage]:
+    """Giữ lịch sử chat vừa ngân sách token: bỏ các lượt cũ nhất trước, rút gọn nếu lượt mới nhất vẫn quá dài."""
+    items = list(history)
+    if not items:
+        return []
+    if budget_tokens <= 0:
+        return []
+    total = sum(estimate_tokens(m.text) for m in items)
+    if total <= budget_tokens:
+        return items
+    # Bỏ từng cặp (user, assistant) cũ nhất trước để giữ đúng luân phiên vai trò.
+    while len(items) > 2 and total > budget_tokens:
+        drop = 2 if items[0].role == "user" and items[1].role == "assistant" else 1
+        for m in items[:drop]:
+            total -= estimate_tokens(m.text)
+        items = items[drop:]
+    if total <= budget_tokens:
+        return items
+    # Nếu ngay cả lượt gần nhất vẫn vượt ngân sách thì rút gọn nội dung cũ nhất (hoặc câu trả lời dài) để vẫn gửi được.
+    out = [ChatMessage(m.role, m.text) for m in items]
+    while sum(estimate_tokens(m.text) for m in out) > budget_tokens:
+        longest_idx = max(range(len(out)), key=lambda i: len(out[i].text))
+        text = out[longest_idx].text
+        if len(text) <= 1:
+            return []
+        excess = sum(estimate_tokens(m.text) for m in out) - budget_tokens
+        cut = max(1, min(len(text), int(excess * 3) + 16))
+        new_len = max(0, len(text) - cut)
+        if new_len <= 1:
+            out.pop(longest_idx)
+            if not out:
+                return []
+        else:
+            out[longest_idx] = ChatMessage(out[longest_idx].role, text[:new_len].rstrip() + "…")
+    return out
+
+
 def _insert_messages(conn: sqlite3.Connection, req: ChatRequest) -> tuple[str, str]:
     ts = now_iso()
     assistant_id = new_id()
@@ -281,14 +318,22 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         # Bản đồ chương / mục nằm cuối system prompt (cố định qua các câu hỏi -> được cache, xem system_outline);
         # lịch sử dài thì đánh dấu điểm cache cuối lịch sử (lượt sau đọc lại từ cache, xem mark_history_cache).
         system = req.system_prompt + system_outline(outline)
-        messages = [*mark_history_cache(history), user_turn(req.question, refs, page_labels, retrieval.mode,
-                                                             reminder=req.reminder(question_lang))]
+        final_turn = user_turn(req.question, refs, page_labels, retrieval.mode,
+                               reminder=req.reminder(question_lang))
+        max_out = output_tokens_for(req.length, req.model.max_output_tokens, 16_000)
+        if req.model.context_window:
+            reserve = min(max_out, max(512, req.model.context_window // 4)) if max_out else min(
+                2048, max(512, req.model.context_window // 4)
+            )
+            fixed_tokens = estimate_tokens(system) + estimate_tokens(final_turn.text) + 200
+            history = trim_history(history, req.model.context_window - reserve - fixed_tokens)
+        messages = [*mark_history_cache(history), final_turn]
         stream = req.provider.stream_chat(
             messages,
             system,
             req.model,
             req.reasoning_level,  # type: ignore[arg-type]
-            max_output_tokens=output_tokens_for(req.length, req.model.max_output_tokens, 16_000),
+            max_output_tokens=max_out,
         )
         finish_reason = "stop"
         async for event in stream:
