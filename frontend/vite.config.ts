@@ -6,7 +6,7 @@ import tailwindcss from "@tailwindcss/vite";
 // - Chữ Kirin (Nga...) và Hy Lạp cổ (greek-ext): văn bản như vậy vẫn hiện đủ, bằng font có sẵn của máy.
 //   Giữ Hy Lạp cơ bản vì α, β, μ, π, Σ hay gặp trong tài liệu khoa học.
 // - Tệp .woff kiểu cũ: trình duyệt hiện nay đều dùng .woff2.
-const DROPPED_SUBSETS = /-(cyrillic|cyrillic-ext|greek-ext)-/;
+const DROPPED_SUBSETS = /\/files\/[^)]*-(cyrillic|cyrillic-ext|greek-ext|extra)-/;
 
 function slimFonts(): Plugin {
   return {
@@ -15,8 +15,8 @@ function slimFonts(): Plugin {
     transform(code, id) {
       if (!/[\\/]@fontsource(-variable)?[\\/].*\.css$/.test(id)) return null;
       const out = code
-        .split(/(?=\/\*[^*]*\*\/\s*@font-face)/)
-        .filter((block) => !DROPPED_SUBSETS.test(block.slice(0, block.indexOf("*/") + 2)))
+        .split(/(?=@font-face)/)
+        .filter((block) => !DROPPED_SUBSETS.test(block))
         .join("")
         .replace(/,\s*url\([^)]*\.woff\)\s*format\('woff'\)/g, "");
       return { code: out, map: null };
