@@ -6,6 +6,7 @@
 **/.venv
 **/.models
 **/.env
+**/cloud-storage.json
 frontend/dist
 data
 docs

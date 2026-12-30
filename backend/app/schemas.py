@@ -73,6 +73,7 @@ class Notebook(BaseModel):
     pinned: bool = False              # đã ghim: đứng đầu danh sách
     locked: bool = False              # có mật khẩu và request chưa kèm vé mở khoá hợp lệ
     source_count: int = 0             # 0 khi notebook đang khoá (không lộ nội dung)
+    in_cloud: bool = False            # có file gốc trên đám mây của người dùng (xoá notebook thì xoá cả ở đó)
     # Ngôn ngữ trả lời (menu Tuỳ chỉnh): auto = theo câu hỏi (Việt / Anh / Pháp / Trung / Tây Ban Nha / Đức)
     # | vi | en | fr | zh | es | de.
     answer_lang: str = "auto"
@@ -228,7 +229,8 @@ class Source(BaseModel):
     token_estimate: int | None
     ocr_model: str | None = None   # model AI đã đọc chữ (PDF scan / ảnh)
     chunk_count: int = 0
-    has_file: bool = False         # còn giữ file gốc trong data/uploads (False: đã bỏ để tiết kiệm dung lượng)
+    has_file: bool = False         # còn giữ file gốc trong data/uploads (False: đã bỏ, hoặc nằm trên đám mây)
+    in_cloud: bool = False         # file gốc nằm trên đám mây của người dùng (Cài đặt → Lưu trữ)
     created_at: str
     updated_at: str
 
@@ -340,6 +342,70 @@ class StorageFreeRequest(BaseModel):
 class StorageFreeResult(BaseModel):
     freed_count: int
     freed_bytes: int
+
+
+class CloudFiles(BaseModel):
+    count: int = 0
+    bytes: int = 0
+
+
+class CloudConnection(BaseModel):
+    kind: str               # r2 | gdrive | s3 | webdav | folder
+    label: str              # tên bucket, tài khoản hoặc thư mục
+    fields: dict[str, str]  # phần không bí mật, để điền sẵn khi sửa
+    files: CloudFiles
+
+
+class CloudSync(BaseModel):
+    running: bool
+    direction: str | None   # up = máy -> đám mây | down = đám mây -> máy
+    done: int
+    total: int
+    current: str | None
+    error: str | None
+    needs_login: bool
+
+
+class CloudSuggestion(BaseModel):
+    name: str
+    path: str
+
+
+class CloudStatus(BaseModel):
+    """Cài đặt → Lưu trữ → tài liệu sổ tay lưu ở đâu. Không bao giờ chứa khoá hay mật khẩu."""
+
+    mode: str                           # device | cloud
+    provider: str | None                # nơi đang dùng (hoặc dùng gần nhất, khi mode = device)
+    connections: list[CloudConnection]
+    on_device: CloudFiles               # file gốc đang ở máy
+    unreachable: CloudFiles             # file ở nơi đã ngắt kết nối
+    sync: CloudSync
+    google_ready: bool                  # đã có OAuth client chung: chỉ cần bấm "Đăng nhập Google"
+    suggestions: list[CloudSuggestion]  # thư mục đồng bộ tìm thấy trên máy
+
+
+class CloudConnect(BaseModel):
+    """Các ô người dùng nhập; nơi nào dùng ô của nơi đó. Bỏ trống khoá / mật khẩu = giữ như cũ."""
+
+    endpoint: str = Field("", max_length=500)
+    bucket: str = Field("", max_length=100)
+    region: str = Field("", max_length=60)
+    key_id: str = Field("", max_length=300)
+    secret: str = Field("", max_length=4096)
+    url: str = Field("", max_length=1000)
+    user: str = Field("", max_length=300)
+    password: str = Field("", max_length=4096)
+    path: str = Field("", max_length=1000)
+    client_id: str = Field("", max_length=300)
+    client_secret: str = Field("", max_length=300)
+
+
+class CloudChoice(BaseModel):
+    provider: str | None = Field(None, max_length=20)   # None = lưu trên máy
+
+
+class CloudLogin(BaseModel):
+    url: str
 
 
 class UploadResult(BaseModel):

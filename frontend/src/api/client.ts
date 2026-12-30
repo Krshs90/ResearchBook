@@ -26,6 +26,9 @@ import type {
   Source,
   SourceContent,
   StorageInfo,
+  CloudFields,
+  CloudKind,
+  CloudStatus,
   CleanupKey,
   CleanupResult,
   UploadResult,
@@ -382,6 +385,18 @@ export const api = {
   freeSourceOriginal: (id: string) =>
     request<Source>(`/sources/${encodeURIComponent(id)}/free-original`, { method: "POST" }),
   storage: () => request<StorageInfo>("/storage"),
+  cloudStatus: () => request<CloudStatus>("/storage/cloud"),
+  /** null = lưu trên máy. */
+  chooseCloud: (provider: CloudKind | null) =>
+    request<CloudStatus>("/storage/cloud/choice", { method: "PUT", body: JSON.stringify({ provider }) }),
+  connectCloud: (kind: CloudKind, fields: CloudFields) =>
+    request<CloudStatus>(`/storage/cloud/${kind}`, { method: "PUT", body: JSON.stringify(fields) }),
+  disconnectCloud: (kind: CloudKind) => request<CloudStatus>(`/storage/cloud/${kind}`, { method: "DELETE" }),
+  retryCloud: () => request<CloudStatus>("/storage/cloud/retry", { method: "POST" }),
+  bringBackFromCloud: () => request<CloudStatus>("/storage/cloud/bring-back", { method: "POST" }),
+  pickGoogleDriveFolder: () => request<{ url: string }>("/storage/cloud/google/folder", { method: "POST" }),
+  googleDriveLogin: (fields: CloudFields) =>
+    request<{ url: string }>("/storage/cloud/google/login", { method: "POST", body: JSON.stringify(fields) }),
   setKeepOriginals: (keep: boolean) =>
     request<StorageInfo>("/storage/settings", { method: "PUT", body: JSON.stringify({ keep_originals: keep }) }),
   setCompactVectors: (on: boolean) =>

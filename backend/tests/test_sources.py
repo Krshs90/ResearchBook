@@ -278,6 +278,27 @@ def test_docx_keeps_inline_formatting(tmp_path):
     assert "Không đậm" in text and "**" not in text.split("Không")[1]
 
 
+def test_docx_looks_up_each_style_once(tmp_path, monkeypatch):
+    from docx import Document
+    from docx.styles.styles import Styles
+
+    from app.ingest.word import extract_docx
+
+    d = Document()
+    for i in range(30):
+        d.add_paragraph(f"Đoạn văn số {i} có ").add_run("chữ đậm").bold = True
+        d.add_paragraph(f"Mục số {i}", style="List Bullet")
+    path = tmp_path / "f.docx"
+    d.save(path)
+
+    lookups = []
+    get_by_id = Styles.get_by_id
+    monkeypatch.setattr(Styles, "get_by_id", lambda self, *a: lookups.append(a) or get_by_id(self, *a))
+    text = extract_docx(path).text
+    assert "Đoạn văn số 29 có **chữ đậm**\n\n- Mục số 29" in text
+    assert len(lookups) == len(set(lookups))
+
+
 _W_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 
 

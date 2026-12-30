@@ -6,6 +6,7 @@ import sqlite3
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
+from ..cloud import sync as cloud_sync
 from ..db import get_db, new_id, now_iso
 from ..i18n import tr
 from ..schemas import (
@@ -29,7 +30,8 @@ router = APIRouter(prefix="/notebooks", tags=["notebooks"])
 _SELECT = """
 SELECT n.id, n.title, n.emoji, n.description, n.password_hash IS NOT NULL AS has_password,
        n.pinned_at IS NOT NULL AS pinned, n.answer_lang, n.created_at, n.updated_at,
-       (SELECT COUNT(*) FROM sources s WHERE s.notebook_id = n.id) AS source_count
+       (SELECT COUNT(*) FROM sources s WHERE s.notebook_id = n.id) AS source_count,
+       EXISTS (SELECT 1 FROM sources s WHERE s.notebook_id = n.id AND s.cloud_key IS NOT NULL) AS in_cloud
 FROM notebooks n
 """
 
@@ -40,6 +42,7 @@ def _out(row: sqlite3.Row, tokens: str | None) -> Notebook:
     data = dict(row)
     data["has_password"] = bool(data["has_password"])
     data["pinned"] = bool(data["pinned"])
+    data["in_cloud"] = bool(data["in_cloud"])
     data["locked"] = data["has_password"] and not lock.check(data["id"], tokens)
     if data["locked"]:
         # Đang khoá: chỉ lộ tên + biểu tượng (để nhận ra notebook), giấu mô tả và số nguồn.
@@ -134,6 +137,7 @@ def delete_notebook(notebook_id: str, db: sqlite3.Connection = Depends(get_db)):
         # messages, notes.
         db.execute("DELETE FROM notebooks WHERE id = ?", (notebook_id,))
     remove_notebook_files(notebook_id)
+    cloud_sync.kick()   # xoá cả file của notebook trên đám mây (nếu có)
     lock.revoke_notebook(notebook_id)
     lock.invalidate()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

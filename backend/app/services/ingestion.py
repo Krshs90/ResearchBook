@@ -115,43 +115,58 @@ def remove_file_quietly(path: Path | None) -> None:
 # ------------------------------------------------------------- xử lý
 
 
+def _extract_from(path: Path, row) -> ExtractedDoc:
+    source_type = row["type"]
+    if source_type == "image":
+        # Ảnh chụp tài liệu: AI đọc chữ (OCR) qua API.
+        from ..ingest import IMAGE_MIME
+        from ..ingest.ocr import run_ocr_sync
+
+        mime = IMAGE_MIME.get(path.suffix.lower(), "image/png")
+        return run_ocr_sync(path.read_bytes(), mime, notebook_id=row["notebook_id"],
+                            filename=row["original_name"] or path.name)
+    if source_type in ("audio", "video"):
+        from ..ingest import MEDIA_MIME
+        from ..ingest.media import run_transcribe_sync
+
+        mime = MEDIA_MIME.get(path.suffix.lower(), "audio/mpeg" if source_type == "audio" else "video/mp4")
+        return run_transcribe_sync(path, mime, notebook_id=row["notebook_id"],
+                                   filename=row["original_name"] or path.name)
+    try:
+        return extract_file(path, source_type)
+    except NeedsOCR as exc:
+        # PDF scan: thử đọc chữ bằng AI; không được thì báo lỗi gốc (kèm hướng dẫn).
+        from ..ingest.ocr import ocr_enabled, run_ocr_sync
+
+        if not ocr_enabled():
+            raise
+        doc = run_ocr_sync(path.read_bytes(), "application/pdf", notebook_id=row["notebook_id"],
+                           page_count=exc.page_count, filename=row["original_name"] or path.name)
+        doc.page_labels = exc.page_labels
+        return doc
+
+
 def _extract(row, conn) -> ExtractedDoc:
     source_type = row["type"]
     if source_type in FILE_SOURCE_TYPES:
         path = upload_path(row["file_path"]) if row["file_path"] else None
-        if path is None or not path.is_file():
-            # Đã bỏ file gốc (tiết kiệm dung lượng): chia đoạn lại từ phần chữ đã trích, giữ số trang.
-            stored = _stored_doc(row, conn)
-            if stored is not None:
-                return stored
-            raise IngestError(tr("File gốc của nguồn đã bị xoá khỏi ổ đĩa. Hãy tải lên lại."))
-        if source_type == "image":
-            # Ảnh chụp tài liệu: AI đọc chữ (OCR) qua API.
-            from ..ingest import IMAGE_MIME
-            from ..ingest.ocr import run_ocr_sync
+        if path is not None and path.is_file():
+            return _extract_from(path, row)
+        if row["cloud_key"]:
+            # File gốc ở đám mây của người dùng: tải về tạm để đọc lại, đọc xong bỏ.
+            from ..cloud.sync import fetch_for_reading
 
-            mime = IMAGE_MIME.get(path.suffix.lower(), "image/png")
-            return run_ocr_sync(path.read_bytes(), mime, notebook_id=row["notebook_id"],
-                                filename=row["original_name"] or path.name)
-        if source_type in ("audio", "video"):
-            from ..ingest import MEDIA_MIME
-            from ..ingest.media import run_transcribe_sync
-
-            mime = MEDIA_MIME.get(path.suffix.lower(), "audio/mpeg" if source_type == "audio" else "video/mp4")
-            return run_transcribe_sync(path, mime, notebook_id=row["notebook_id"],
-                                       filename=row["original_name"] or path.name)
-        try:
-            return extract_file(path, source_type)
-        except NeedsOCR as exc:
-            # PDF scan: thử đọc chữ bằng AI; không được thì báo lỗi gốc (kèm hướng dẫn).
-            from ..ingest.ocr import ocr_enabled, run_ocr_sync
-
-            if not ocr_enabled():
-                raise
-            doc = run_ocr_sync(path.read_bytes(), "application/pdf", notebook_id=row["notebook_id"],
-                               page_count=exc.page_count, filename=row["original_name"] or path.name)
-            doc.page_labels = exc.page_labels
-            return doc
+            fetched = fetch_for_reading(row)
+            if fetched is not None:
+                try:
+                    return _extract_from(fetched, row)
+                finally:
+                    remove_file_quietly(fetched)
+        # Đã bỏ file gốc (tiết kiệm dung lượng): chia đoạn lại từ phần chữ đã trích, giữ số trang.
+        stored = _stored_doc(row, conn)
+        if stored is not None:
+            return stored
+        raise IngestError(tr("File gốc của nguồn đã bị xoá khỏi ổ đĩa. Hãy tải lên lại."))
     if source_type == "url":
         from ..ingest.url import extract_url
 
@@ -237,9 +252,12 @@ def _process(conn, source_id: str) -> None:
     # Nguồn URL: thay tiêu đề tạm (= URL) bằng tiêu đề trang, nhưng chỉ khi
     # người dùng chưa đổi tên (kiểm tra ngay trong câu UPDATE để tránh tranh chấp).
     title_update = doc.title if row["type"] == "url" else None
+    from ..cloud import config as cloud
+    from ..cloud import sync as cloud_sync
     from .storage import keep_originals
 
-    drop_file = bool(row["file_path"]) and not keep_originals(conn)
+    # Đang lưu trên đám mây thì file gốc sẽ được chuyển lên đó (cloud_sync), không bỏ.
+    drop_file = bool(row["file_path"]) and not keep_originals(conn) and cloud.active() is None
     doc_lang = detect_doc(doc.text)
 
     with conn:
@@ -290,6 +308,7 @@ def _process(conn, source_id: str) -> None:
     if drop_file:
         # Cài đặt "không giữ file gốc": chữ đã nằm trong database, bỏ file để đỡ tốn ổ đĩa.
         remove_file_quietly(upload_path(row["file_path"]))
+    cloud_sync.kick()
     # Tự đặt tên sổ tay 1 lần duy nhất nếu đây là nguồn đầu tiên và người dùng chưa đổi tên.
     from .autotitle import maybe_autotitle_in_background
 

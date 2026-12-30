@@ -50,7 +50,7 @@ def _keep(record: logging.LogRecord) -> bool:
     return True
 
 
-_TICKET_PARAM = re.compile(r"(?i)([?&](?:unlock|ticket|dl)=)[^\s&\"'#]+")
+_TICKET_PARAM = re.compile(r"(?i)([?&](?:unlock|ticket|dl|code|state)=)[^\s&\"'#]+")
 
 
 def _scrub_access(record: logging.LogRecord) -> bool:
@@ -130,6 +130,9 @@ def _secret_values() -> list[str]:
                 values.add(v)
     except OSError:
         pass
+    from ..cloud import config as cloud
+
+    values.update(v for v in cloud.secret_values() if len(v) >= 6)
     return sorted(values, key=len, reverse=True)
 
 
@@ -240,6 +243,14 @@ def _data(conn: sqlite3.Connection) -> list[str]:
            "vector: " + (", ".join(f"{m} {n}" for m, n in q("SELECT model, COUNT(*) FROM chunk_vectors GROUP BY model"))
                          or "-"),
            "tin nhắn: " + ", ".join(f"{s} {n}" for s, n in q("SELECT status, COUNT(*) FROM messages GROUP BY status"))]
+    from ..cloud import config as cloud
+    from ..cloud import sync as cloud_sync
+
+    where, problem = cloud.load(), cloud_sync.error_text()
+    in_cloud = q("SELECT COUNT(*) FROM sources WHERE cloud_key IS NOT NULL")[0][0]
+    out.append(f"file gốc: lưu ở {where['provider'] if where['mode'] == 'cloud' else 'máy'} · {in_cloud} file trên đám mây"
+               f" · chờ chuyển {len(cloud_sync.waiting(conn)) if where['mode'] == 'cloud' else 0}"
+               f"{' · lỗi: ' + problem if problem else ''}")
     backups = settings.data_dir / "backups"
     out.append(f"bản sao lưu: {len(list(backups.glob('*.zip'))) if backups.is_dir() else 0}")
     return out

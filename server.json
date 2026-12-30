@@ -8,13 +8,13 @@
     "source": "github"
   },
   "websiteUrl": "https://huyrsbook.dev/",
-  "version": "1.9.14",
+  "version": "1.9.15",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "researchbook",
-      "version": "1.9.14",
+      "version": "1.9.15",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

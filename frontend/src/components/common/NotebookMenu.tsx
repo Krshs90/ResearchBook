@@ -65,7 +65,10 @@ export function NotebookMenu({ nb }: { nb: Notebook }) {
   const deleteNotebook = async () => {
     const ok = await askConfirm({
       title: t("Xoá notebook này?"),
-      message: t("“{title}” cùng toàn bộ {n} nguồn, cuộc trò chuyện và ghi chú bên trong sẽ bị xoá vĩnh viễn, không khôi phục được. Muốn giữ bản sao, hãy “Xuất .zip” trước.", { title: nbTitle(nb.title), n: nb.source_count }),
+      message: [
+        t("“{title}” cùng toàn bộ {n} nguồn, cuộc trò chuyện và ghi chú bên trong sẽ bị xoá vĩnh viễn, không khôi phục được. Muốn giữ bản sao, hãy “Xuất .zip” trước.", { title: nbTitle(nb.title), n: nb.source_count }),
+        nb.in_cloud && t("File gốc trên đám mây của bạn cũng bị xoá."),
+      ].filter(Boolean).join(" "),
       confirmLabel: t("Xoá vĩnh viễn"),
       danger: true,
     });

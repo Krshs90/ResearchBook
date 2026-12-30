@@ -11,6 +11,19 @@ from .i18n import N_
 
 RELEASES: list[dict] = [
     {
+        "version": "1.9.15",
+        "title": N_("Lưu tài liệu trên đám mây của chính bạn"),
+        "items": [
+            N_("Cài đặt → Lưu trữ cho chọn nơi để tài liệu gốc: trên máy này (mặc định) hoặc trên đám mây của bạn, gồm Google Drive, Cloudflare R2, kho S3 khác, WebDAV và thư mục đồng bộ như OneDrive. Chữ đã đọc, trò chuyện và ghi chú vẫn ở trên máy."),
+            N_("Đọc tài liệu đầy đủ hơn: chữ thêm bằng Track Changes, ô biểu mẫu, bảng lồng nhau và chú thích cuối trang trong Word; chữ trong sơ đồ SmartArt của PowerPoint; tệp TXT có vài ký tự hỏng. Tệp Word dài cũng đọc nhanh hơn nhiều."),
+            N_("Ghi chú và câu hỏi đang soạn dở được giữ lại khi bạn chuyển trang, tải lại hoặc lỡ đóng tab."),
+            N_("Thêm, đổi tên, xoá nguồn và dùng các menu được bằng bàn phím. Phím Esc chỉ đóng hộp thoại hoặc menu trên cùng."),
+            N_("Trợ lý AI qua MCP ghi đúng số trang in trong tài liệu, cho biết trích dẫn trong ghi chú lấy từ nguồn nào và báo khi nguồn đang tắt."),
+            N_("Cài đặt và cập nhật được trên mạng công ty, trường học có dùng proxy."),
+            N_("Sửa lỗi và cải thiện khác ở trò chuyện, trích dẫn, Studio, tìm kiếm và chi phí."),
+        ],
+    },
+    {
         "version": "1.9.14",
         "title": N_("Dùng ResearchBook ngay trong Claude, Codex, Gemini"),
         "items": [

@@ -224,6 +224,7 @@ Open `http://127.0.0.1:8000`. Everything (notebooks, notes, API keys, backups, o
 ## 🔒 Data & Privacy
 
 - Everything lives in `~/.researchbook` (`%USERPROFILE%\.researchbook` on Windows). Updates keep your data; `rsbook uninstall` only removes what ResearchBook created.
+- **Optional: keep documents in your own cloud.** In Settings → Storage you can move original files to your Cloudflare R2, Google Drive, S3, WebDAV, or a synced folder such as OneDrive. Files go straight to your account. The default is this computer, and extracted text, chats and notes always stay local.
 - **Stored locally, processed where you choose.** When you use a cloud AI provider, ResearchBook sends your key and only what the task needs: the question and relevant passages for chat and Studio, scanned pages for OCR, passage text for embedding APIs. The on-device reader keeps search fully local.
 - API keys are never shown back in full; a saved key for a custom gateway is only ever sent to the address it was saved for.
 - Notebook passwords protect access in the app; they do not encrypt files. Backups contain protected notebooks too, so store them carefully.

@@ -417,7 +417,10 @@ function useNotebookActions(nb: Notebook) {
     remove: async () => {
       const ok = await askConfirm({
         title: t("Xoá notebook?"),
-        message: t("Xoá notebook “{title}”? Toàn bộ nguồn, cuộc trò chuyện và ghi chú bên trong sẽ bị xoá vĩnh viễn.", { title: nbTitle(nb.title) }),
+        message: [
+          t("Xoá notebook “{title}”? Toàn bộ nguồn, cuộc trò chuyện và ghi chú bên trong sẽ bị xoá vĩnh viễn.", { title: nbTitle(nb.title) }),
+          nb.in_cloud && t("File gốc trên đám mây của bạn cũng bị xoá."),
+        ].filter(Boolean).join(" "),
         confirmLabel: t("Xoá vĩnh viễn"),
         danger: true,
       });

@@ -232,6 +232,9 @@ def export_notebook(conn: sqlite3.Connection, notebook_id: str, dest: Path) -> P
         raise BackupError(tr("Không tìm thấy notebook"))
     sources = _rows(conn, "SELECT * FROM sources WHERE notebook_id = ? ORDER BY created_at, rowid", (notebook_id,))
     ids = [s["id"] for s in sources]
+    for s in sources:   # nơi lưu trên đám mây (tên bucket, tài khoản) là chuyện riêng của máy này
+        s.pop("cloud_target", None)
+        s.pop("cloud_key", None)
     contents, chunks = [], []
     for sid in ids:
         contents += _rows(conn, "SELECT * FROM source_contents WHERE source_id = ?", (sid,))
@@ -446,9 +449,11 @@ def _import_data(z: zipfile.ZipFile, names: set[str], data: dict) -> str:
         raise
     finally:
         conn.close()
+    from ..cloud import sync as cloud_sync
     from ..retrieval.embedding import embed_in_background
 
     embed_in_background(new_nb)
+    cloud_sync.kick()
     return new_nb
 
 

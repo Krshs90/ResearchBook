@@ -8,8 +8,10 @@ import type { CleanupKey, StorageCategoryKey, StorageInfo } from "../../api/type
 import { ErrorState, Spinner } from "../common/Status";
 import { Button, Dialog, askConfirm, toast } from "../common/ui";
 import { fmtNum, t, tr } from "../../i18n";
+import { fmtBytes } from "../../lib/bytes";
 import { nbTitle } from "../../lib/notebookTitle";
 import { useRemoteView } from "../remote/RemoteLoginGate";
+import { DocumentStorage, useCloudStatus } from "./DocumentStorage";
 import { Switch } from "./UsageBackupPanel";
 
 const STORAGE_KEY = ["storage"] as const;
@@ -26,13 +28,6 @@ const SERIES: Record<StorageCategoryKey, string> = {
   other: "var(--rb-series-8)",
 };
 
-export function fmtBytes(n: number): string {
-  if (n <= 0) return "0 MB";
-  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
-  if (n >= 1024 ** 3) return `${fmtNum(n / 1024 ** 3, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} GB`;
-  return `${fmtNum(n / (1024 * 1024), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
-}
-
 const pct = (part: number, whole: number) =>
   fmtNum(whole > 0 ? part / whole : 0, { style: "percent", maximumFractionDigits: 0 });
 
@@ -43,6 +38,7 @@ export function StoragePanel() {
   const info = useQuery({ queryKey: STORAGE_KEY, queryFn: api.storage });
   const [analysis, setAnalysis] = useState(false);
   const [cleaning, setCleaning] = useState(false);
+  const cloud = useCloudStatus(!remoteView).data;
 
   const refresh = async () => {
     await qc.invalidateQueries({ queryKey: STORAGE_KEY });
@@ -58,6 +54,7 @@ export function StoragePanel() {
 
   return (
     <div className="space-y-6">
+      {!remoteView && <DocumentStorage onMoved={refresh} />}
       <section className="rb-card rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1">
           <div>
@@ -119,7 +116,7 @@ export function StoragePanel() {
         </p>
       </section>
 
-      {!remoteView && <Options data={data} />}
+      {!remoteView && <Options data={data} inCloud={cloud?.mode === "cloud"} />}
       {analysis && <Analysis data={data} remoteView={remoteView} onChanged={refresh} />}
       <CleanupDialog open={cleaning} data={data} onClose={() => setCleaning(false)} onDone={refresh} />
     </div>
@@ -134,7 +131,7 @@ function modelRows(models: StorageInfo["models"]): { id: string; label: string; 
   return rest >= 1024 * 1024 ? [...items, { id: "rest", label: t("Khác"), bytes: rest }] : items;
 }
 
-function Options({ data }: { data: StorageInfo }) {
+function Options({ data, inCloud }: { data: StorageInfo; inCloud: boolean }) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState<"keep" | "compact" | null>(null);
   const vc = data.vector_compaction;
@@ -156,21 +153,24 @@ function Options({ data }: { data: StorageInfo }) {
 
   return (
     <section className="rb-card divide-y divide-line rounded-2xl border border-line bg-surface px-5 sm:px-6">
-      <div className="flex items-start gap-3 py-5">
-        <div className="min-w-0 flex-1">
-          <label htmlFor="keep-originals" className="cursor-pointer font-serif text-[17px] font-medium text-fg">
-            {t("Giữ file gốc sau khi xử lý")}
-          </label>
-          <p className="mt-1 text-sm leading-relaxed text-fg-2">
-            {t("Tắt thì file PDF, Word… được xoá ngay khi xử lý xong. Nội dung, trích dẫn và số trang vẫn giữ nguyên.")}
-          </p>
+      {/* Lưu trên đám mây thì file gốc luôn được giữ ở đó: công tắc này không còn tác dụng. */}
+      {!inCloud && (
+        <div className="flex items-start gap-3 py-5">
+          <div className="min-w-0 flex-1">
+            <label htmlFor="keep-originals" className="cursor-pointer font-serif text-[17px] font-medium text-fg">
+              {t("Giữ file gốc sau khi xử lý")}
+            </label>
+            <p className="mt-1 text-sm leading-relaxed text-fg-2">
+              {t("Tắt thì file PDF, Word… được xoá ngay khi xử lý xong. Nội dung, trích dẫn và số trang vẫn giữ nguyên.")}
+            </p>
+          </div>
+          <Switch
+            id="keep-originals"
+            checked={data.keep_originals}
+            onChange={(v) => busy === null && void save("keep", () => api.setKeepOriginals(v))}
+          />
         </div>
-        <Switch
-          id="keep-originals"
-          checked={data.keep_originals}
-          onChange={(v) => busy === null && void save("keep", () => api.setKeepOriginals(v))}
-        />
-      </div>
+      )}
 
       <div className="flex items-start gap-3 py-5">
         <div className="min-w-0 flex-1">

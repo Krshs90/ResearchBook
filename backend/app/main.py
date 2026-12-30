@@ -14,16 +14,18 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
+from .cloud import gdrive
 from .config import FRONTEND_DIST, settings
 from .db import connect, migrate
 from .routers import backup, chat, embedding_settings, notebooks, notes, retrieval, sources, studio
 from .routers import settings as settings_router
 from .routers import addons as addons_router
+from .routers import cloud as cloud_router
 from .routers import system as system_router
 from .routers import whatsnew as whatsnew_router
 from .routers import remote as remote_router
@@ -62,6 +64,10 @@ async def lifespan(app: FastAPI):
 
     cleanup.start()
     ingestion.start()
+    # Lưu tài liệu trên đám mây của người dùng: chuyển tiếp file còn dở của lần trước (nền).
+    from .cloud import sync as cloud_sync
+
+    cloud_sync.start()
     # Nhúng vector các đoạn còn thiếu (nếu có key embedding) - chạy nền, không chặn khởi động.
     from .retrieval.embedding import embed_in_background
 
@@ -76,6 +82,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await remote_server.stop()
+        cloud_sync.stop()
         ingestion.stop()
         from .providers.registry import _registry
 
@@ -166,6 +173,7 @@ app.include_router(addons_router.router, prefix="/api")
 app.include_router(whatsnew_router.router, prefix="/api")
 app.include_router(remote_router.router, prefix="/api")
 app.include_router(folders_router.router, prefix="/api")
+app.include_router(cloud_router.router, prefix="/api")
 app.include_router(storage_router.router, prefix="/api")
 app.include_router(templates_router.router, prefix="/api")
 
@@ -195,7 +203,10 @@ if (FRONTEND_DIST / "index.html").is_file():
     NO_STALE = {"Cache-Control": "no-cache"}
 
     @app.get("/{full_path:path}", include_in_schema=False)
-    def spa(full_path: str):
+    def spa(full_path: str, request: Request):
+        # Google đăng nhập xong luôn quay về địa chỉ gốc (http://127.0.0.1:<cổng>/?state=…&code=…): chuyển cho API xử lý.
+        if not full_path and gdrive.is_login_state(request.query_params.get("state", "")):
+            return RedirectResponse(f"/api/storage/cloud/google/callback?{request.url.query}", status_code=303)
         if full_path.startswith("api/"):
             return UTF8JSONResponse(status_code=404, content={"detail": tr("Không tìm thấy")})
         candidate = (FRONTEND_DIST / full_path).resolve()

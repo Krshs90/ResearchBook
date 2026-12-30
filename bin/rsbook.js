@@ -1382,7 +1382,7 @@ async function serve(py, uv, opts) {
 
 /** Tạo thư mục dữ liệu (kèm tệp đánh dấu để rsbook uninstall biết là thư mục của ResearchBook). */
 const MANAGED_ENTRIES = new Set([".env", ".researchbook-home", ".version", ".python", ".lang", ".lang-web", "data", "logs",
-  "pycache", "python", "run.json", "venv", "models", "copilot-runtime", "bin"]);
+  "pycache", "python", "run.json", "venv", "models", "copilot-runtime", "bin", "cloud-storage.json"]);
 
 function isManagedEntry(name) {
   return MANAGED_ENTRIES.has(name) || name.startsWith("tmp-");
@@ -1636,7 +1636,7 @@ const SECRET_PATTERNS = [
   [/\bAIza[0-9A-Za-z_-]{30,}/g, false],
   [/\b(?:xai|gsk|pa|jina|hf|ghp|gho|github_pat|nvapi)[_-][A-Za-z0-9_-]{20,}/g, false],
   [/\bbearer\s+[A-Za-z0-9._-]{8,}/gi, false],
-  [/([?&](?:unlock|ticket|dl)=)[^\s&"'#]+/gi, true],
+  [/([?&](?:unlock|ticket|dl|code|state)=)[^\s&"'#]+/gi, true],
   [/(Đã tự đặt tên notebook \S+ -> ).*/g, true],    // nhật ký của bản cũ có tên notebook
   [/((?:api[_-]?key|x-api-key|token|password|passwd|secret|authorization|cookie|session)["']?\s*[:=]\s*["']?)[^\s"',;&]{6,}/gi, true],
 ];
@@ -1653,6 +1653,17 @@ function secretValues() {
     }
   } catch {
     /* chưa có .env */
+  }
+  try {
+    // Khoá của nơi lưu tài liệu trên đám mây (backend/app/cloud/config.py).
+    const { connections } = JSON.parse(fs.readFileSync(path.join(HOME, "cloud-storage.json"), "utf8"));
+    for (const c of Object.values(connections)) {
+      for (const k of ["secret", "password", "client_secret", "refresh_token", "key_id", "client_id", "bucket", "user"]) {
+        if (typeof c[k] === "string" && c[k].length >= 6) values.add(c[k]);
+      }
+    }
+  } catch {
+    /* chưa nối đám mây */
   }
   return [...values].sort((a, b) => b.length - a.length);
 }

@@ -949,7 +949,10 @@ function SourceRow({
                     close();
                     const ok = await askConfirm({
                       title: t("Xoá nguồn tài liệu?"),
-                      message: t("Nguồn \"{title}\" sẽ bị gỡ vĩnh viễn khỏi notebook này.", { title: s.title }),
+                      message: [
+                        t("Nguồn \"{title}\" sẽ bị gỡ vĩnh viễn khỏi notebook này.", { title: s.title }),
+                        s.in_cloud && t("File gốc trên đám mây của bạn cũng bị xoá."),
+                      ].filter(Boolean).join(" "),
                       confirmLabel: t("Xoá nguồn"),
                       danger: true,
                     });

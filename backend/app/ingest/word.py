@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import zipfile
 from copy import deepcopy
+from functools import cache
 from pathlib import Path
 
 from ..i18n import tr
@@ -288,6 +289,8 @@ def extract_docx(path: Path) -> ExtractedDoc:
             "Không đọc được file Word. File có thể bị hỏng hoặc không phải định dạng .docx."
         )) from exc
 
+    # python-docx duyệt lại mọi kiểu của file mỗi lần hỏi kiểu của một đoạn / run: nhớ lại, file dài đọc nhanh hơn nhiều.
+    document.part.get_style = cache(document.part.get_style)
     blocks = _read_blocks(document.element.body, document, _Notes(document))
     text = clean_text("\n\n".join(blocks))
     if not has_meaningful_text(text):

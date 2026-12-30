@@ -17,6 +17,8 @@ export interface Notebook {
   /** Ngôn ngữ trả lời (menu Tuỳ chỉnh): auto = theo câu hỏi (Việt / Anh / Pháp), hoặc luôn vi / en / fr. */
   answer_lang?: AnswerLang;
   source_count: number;
+  /** Có file gốc trên đám mây của người dùng: xoá notebook thì xoá cả ở đó. */
+  in_cloud?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -217,6 +219,8 @@ export interface Source {
   chunk_count: number;
   /** Còn giữ file gốc trên máy (false: đã bỏ để tiết kiệm dung lượng, nội dung vẫn còn). */
   has_file: boolean;
+  /** File gốc nằm trên đám mây của người dùng (Cài đặt → Lưu trữ). */
+  in_cloud?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -260,6 +264,35 @@ export interface StorageInfo {
   notebooks: StorageNotebook[];
   embeddings: EmbeddingStorageItem[];
   cleanup: { key: CleanupKey; label: string; description: string; bytes: number; count: number; recommended: boolean }[];
+}
+
+export type CloudKind = "r2" | "gdrive" | "folder" | "s3" | "webdav";
+
+/** Các ô nhập để kết nối; để trống khoá / mật khẩu = giữ như cũ. */
+export type CloudFields = Partial<
+  Record<"endpoint" | "bucket" | "region" | "key_id" | "secret" | "url" | "user" | "password" | "path" | "client_id" | "client_secret", string>
+>;
+
+/** Cài đặt → Lưu trữ: tài liệu sổ tay lưu trên máy hay trên đám mây của người dùng. */
+export interface CloudStatus {
+  mode: "device" | "cloud";
+  /** Nơi đang dùng, hoặc dùng gần nhất khi mode = "device". */
+  provider: CloudKind | null;
+  connections: { kind: CloudKind; label: string; fields: CloudFields; files: { count: number; bytes: number } }[];
+  on_device: { count: number; bytes: number };
+  /** File ở nơi đã ngắt kết nối. */
+  unreachable: { count: number; bytes: number };
+  sync: {
+    running: boolean;
+    direction: "up" | "down" | null;
+    done: number;
+    total: number;
+    current: string | null;
+    error: string | null;
+    needs_login: boolean;
+  };
+  google_ready: boolean;
+  suggestions: { name: string; path: string }[];
 }
 
 export interface CleanupResult {

@@ -249,6 +249,26 @@ Bấm vào emoji của notebook (trên thẻ ở trang danh sách, hoặc ở đ
 - Nút ⬇ ở góc trên bên phải của notebook: tải file `.zip` gồm nguồn (kèm file gốc), chat, ghi chú.
 - Trang **Chi phí & sao lưu** → "Nhập notebook (.zip)": tạo một notebook **mới** từ file đó (không ghi đè notebook nào). Trích dẫn trong chat và ghi chú vẫn bấm được.
 
+### Lưu tài liệu trên đám mây của bạn
+
+**Cài đặt → Lưu trữ → "Bạn muốn lưu tài liệu của sổ tay ở đâu?"**. Mặc định là **Trên máy này**. Chọn **Trên đám mây của bạn** thì nối một trong các nơi sau:
+
+| Nơi lưu | Cần gì |
+|---|---|
+| Cloudflare R2 | Địa chỉ S3, tên bucket, Access Key ID và Secret Access Key (quyền Object Read & Write) |
+| Google Drive | Client ID và Client secret loại Desktop app, rồi đăng nhập Google. Quyền `drive.file`: app chỉ thấy file do chính nó tạo |
+| Thư mục đồng bộ | Thư mục của ứng dụng OneDrive, Dropbox, iCloud Drive hoặc Google Drive trên máy, không cần khoá |
+| Kho S3 khác | AWS S3, Backblaze B2, Wasabi, MinIO… |
+| WebDAV | Nextcloud, ownCloud, ổ NAS… (dùng mật khẩu ứng dụng) |
+
+- Chỉ **file gốc** được chuyển lên, vào thư mục `ResearchBook/<tên notebook>/`. Chữ đã trích, chỉ mục tìm kiếm, chat, ghi chú và tóm tắt âm thanh luôn ở trên máy.
+- File được tải lên sau khi xử lý xong. App kiểm tra đủ rồi mới xoá bản trên máy. Mất mạng thì file vẫn ở máy, app tự thử lại sau 10 phút hoặc lần mở sau.
+- Xoá nguồn hoặc notebook thì file trên đám mây cũng bị xoá (Google Drive: vào thùng rác). Nút **Dọn dẹp** không đụng tới đám mây.
+- **Bản sao lưu và bản xuất notebook không kèm file trên đám mây.** Nội dung chữ thì vẫn có đủ.
+- Chọn lại **Trên máy này** thì file mới lưu ở máy; file cũ vẫn ở đám mây cho tới khi bạn bấm **Đưa về máy**.
+- Google Drive: bấm **Chọn thư mục** để dời cả thư mục `ResearchBook` vào một thư mục có sẵn trong Drive của bạn. Bạn cũng có thể tự kéo hoặc đổi tên nó ngay trong Drive, app vẫn tìm thấy.
+- Khoá nằm ở `cloud-storage.json` cạnh file `.env`, không vào database hay bản sao lưu. Không chia sẻ file này.
+
 ### Studio và ghi chú
 
 - 8 ô (2 ô mỗi hàng): **Tóm tắt nguồn, Ôn tập & Câu hỏi, Mục lục chủ đề, Dòng thời gian, Bài kiểm tra, Sơ đồ tư duy, Thẻ ghi nhớ, Tóm tắt âm thanh**. Kết quả có trích dẫn và tự lưu thành ghi chú.
@@ -548,6 +568,7 @@ backend/
                         hướng dẫn lần đầu), tokencal (hiệu chỉnh ước tính token theo hãng), uvtool, addons, cleanup,
                         remote + remote_server (mở từ điện thoại), report (tệp báo lỗi)
     changelog.py        nhật ký phiên bản cho mục Có gì mới
+    cloud/              lưu file gốc trên đám mây của người dùng: S3 / R2, Google Drive, WebDAV, thư mục đồng bộ; sync.py chuyển file ở nền
     remote_gate.py      cổng bảo vệ cho truy cập từ điện thoại (mạng nội bộ, Host, Origin, đăng nhập, quyền)
     retrieval/          retrieve(): FTS5 tiếng Việt + embedding (embedding.py), gửi toàn bộ / tìm kiếm, RRF,
                         đọc trọn chương / mục (focus.py), xếp hạng lại (rerank.py)
@@ -580,6 +601,19 @@ Người dùng cài bằng `npm i -g researchbook` (lệnh `rsbook`, mã trong `
 Thử cài thật trên Linux, Mac (chip Apple) và Windows: workflow `.github/workflows/install-test.yml` (tab **Actions** trên GitHub → *Run workflow*, hoặc tự chạy khi tạo Release, trước bước phát hành container): đóng gói, `npm i -g`, chạy `rsbook`, cài Bộ đọc hiểu Cơ bản, `rsbook report`, tắt.
 
 Thử luồng cập nhật mà không phát hành thật: đặt `RESEARCHBOOK_REGISTRY` (registry trả `{"version": ...}` ở `/researchbook/latest`) và `RESEARCHBOOK_UPDATE_SPEC` (đường dẫn tệp `.tgz` bản mới).
+
+### Đăng nhập Google Drive một nút (tuỳ chọn)
+
+Google bắt mỗi ứng dụng có một OAuth client. Không có client chung thì người dùng phải tự tạo client của họ. Có tệp `backend/app/cloud/google-client.json` thì họ chỉ cần bấm **Đăng nhập Google**. Người giữ dự án làm một lần:
+
+1. [Google Cloud](https://console.cloud.google.com/projectcreate): tạo dự án, rồi bật [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com) và [Google Picker API](https://console.cloud.google.com/apis/library/picker.googleapis.com) (cho nút **Chọn thư mục**).
+2. [Google Auth Platform](https://console.cloud.google.com/auth/overview) → **Get started**: tên ứng dụng, email hỗ trợ, **External**, email liên hệ.
+3. **Data Access** → **Add or remove scopes**: chỉ thêm `https://www.googleapis.com/auth/drive.file`.
+4. **Audience** → **Publish app** (để ở Testing thì người dùng phải đăng nhập lại mỗi 7 ngày).
+5. **Clients** → **Create client** → **Desktop app** → **Create**, bấm **Download JSON** ngay trong hộp vừa hiện (Client secret chỉ có ở lần này).
+6. Đổi tên tệp vừa tải thành `google-client.json`, chép vào `backend/app/cloud/`, chạy lại app để thử.
+
+Tệp này nằm trong `.gitignore` nhưng **có trong gói npm**, nên máy chạy `npm publish` phải có tệp. Container trên GitHub build từ git nên không có, người dùng container vẫn tự tạo client. Đổi client thì app không còn thấy các file do client cũ tạo: giữ một bản tệp này ở nơi an toàn.
 
 ### Kiểm thử
 

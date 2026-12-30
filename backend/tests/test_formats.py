@@ -505,7 +505,7 @@ def test_migration_032_keeps_sources_and_allows_new_types(tmp_path):
     cols = [r[1] for r in c.execute("PRAGMA table_info(sources)")]
     c.close()
 
-    assert migrate(db) >= 32
+    assert migrate(db, target=32) == 32
     c = connect(db)
     try:
         assert [r[1] for r in c.execute("PRAGMA table_info(sources)")] == cols

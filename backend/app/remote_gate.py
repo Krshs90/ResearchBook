@@ -23,8 +23,8 @@ from .services import remote
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 PUBLIC_API = {"/api/remote/session", "/api/remote/login", "/api/remote/logout", "/api/health"}
 NEVER_REMOTE = ("/docs", "/redoc", "/openapi.json")
-# Từ điện thoại không làm được (mọi phương thức): tải toàn bộ dữ liệu, nhật ký, cài đặt điện thoại.
-HOST_ONLY_ALL = ("/api/backups", "/api/system/report", "/api/remote/")
+# Từ điện thoại không làm được (mọi phương thức): tải toàn bộ dữ liệu, nhật ký, cài đặt điện thoại, nơi lưu đám mây.
+HOST_ONLY_ALL = ("/api/backups", "/api/system/report", "/api/remote/", "/api/storage/cloud")
 # Từ điện thoại chỉ xem, không sửa: API key / model / đọc hiểu, ngân sách, cập nhật / tắt, Bộ cài, hướng dẫn lần đầu,
 # giữ / giải phóng file gốc hàng loạt.
 HOST_ONLY_WRITE = ("/api/settings/", "/api/system/", "/api/addons", "/api/budget", "/api/onboarding/", "/api/storage")

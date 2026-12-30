@@ -198,6 +198,13 @@ def _file_rows(conn: sqlite3.Connection, notebook_id: str | None = None,
     return conn.execute(sql, args).fetchall()
 
 
+def _saved_in_cloud() -> bool:
+    """Đang lưu tài liệu trên đám mây: file còn ở máy là file đang chờ chuyển lên, dọn đi là mất hẳn."""
+    from ..cloud import config
+
+    return config.active() is not None
+
+
 def _freeable(row: sqlite3.Row) -> bool:
     # "ready" là đủ: "Xử lý lại" đặt lại 'processing' TRƯỚC khi xếp hàng, còn job vừa xong (còn trong hàng đợi thêm
     # vài mili-giây để tự đặt tên, đọc hiểu nền) đã đọc xong file gốc.
@@ -317,6 +324,7 @@ def _notebooks(conn: sqlite3.Connection) -> list[dict]:
                      "original_bytes": 0, "freeable_count": 0, "freeable_bytes": 0, "data_bytes": 0,
                      "vectors_bytes": 0, "audio_bytes": 0}
            for r in conn.execute("SELECT id, title, emoji FROM notebooks")}
+    in_cloud = _saved_in_cloud()
     for r in _file_rows(conn):
         nb = nbs.get(r["notebook_id"])
         size = _file_size(upload_path(r["file_path"]))
@@ -324,7 +332,7 @@ def _notebooks(conn: sqlite3.Connection) -> list[dict]:
             continue
         nb["files"] += 1
         nb["original_bytes"] += size
-        if _freeable(r):
+        if _freeable(r) and not in_cloud:
             nb["freeable_count"] += 1
             nb["freeable_bytes"] += size
     for nid, size in conn.execute(
@@ -436,8 +444,10 @@ def overview(conn: sqlite3.Connection) -> dict:
                            "lại nguồn từ đầu (bộ chạy qua API có thể tốn phí)."),
          "bytes": sum(int(e["bytes"]) for e in unused), "count": len(unused), "recommended": False},
         {"key": "originals", "label": tr("File gốc của nguồn đã xử lý"),
-         "description": tr("Nội dung, trích dẫn, số trang vẫn giữ nguyên, \"Xử lý lại\" vẫn dùng được. Bản sao lưu "
-                           "sau này sẽ không kèm file PDF / Word gốc."),
+         "description": tr("Tài liệu đang được lưu trên đám mây của bạn nên ở đây không có gì để dọn.")
+         if _saved_in_cloud() else
+         tr("Nội dung, trích dẫn, số trang vẫn giữ nguyên, \"Xử lý lại\" vẫn dùng được. Bản sao lưu "
+            "sau này sẽ không kèm file PDF / Word gốc."),
          "bytes": sum(n["freeable_bytes"] for n in notebooks),
          "count": sum(n["freeable_count"] for n in notebooks), "recommended": False},
         {"key": "old_backups", "label": tr("Bản sao lưu cũ"),
@@ -497,7 +507,7 @@ def _drop(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> tuple[int, int]:
 
 def free_originals(conn: sqlite3.Connection, notebook_id: str | None = None) -> dict:
     """Bỏ file gốc của mọi nguồn đã xử lý xong (cả máy hoặc một notebook)."""
-    count, freed = _drop(conn, _file_rows(conn, notebook_id))
+    count, freed = (0, 0) if _saved_in_cloud() else _drop(conn, _file_rows(conn, notebook_id))
     if count:
         log.info("Đã bỏ file gốc của %d nguồn (%.1f MB)", count, freed / 1024 / 1024)
     return {"freed_count": count, "freed_bytes": freed}

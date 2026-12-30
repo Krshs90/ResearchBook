@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.formparsers import MultiPartException
 
 from ..chat.citation_check import label_for, load_page_labels, page_range_label
+from ..cloud import sync as cloud_sync
 from ..config import settings
 from ..db import get_db, new_id, now_iso
 from ..i18n import current, fmt_num, N_, tr
@@ -42,6 +43,7 @@ _SELECT = """
 SELECT s.id, s.notebook_id, s.type, s.title, s.status, s.enabled, s.error, s.original_name,
        s.url, s.size_bytes, s.page_count, s.char_count, s.token_estimate, s.ocr_model,
        s.created_at, s.updated_at, (s.file_path IS NOT NULL) AS has_file,
+       (s.cloud_key IS NOT NULL) AS in_cloud,
        (SELECT COUNT(*) FROM chunks c WHERE c.source_id = s.id) AS chunk_count
 FROM sources s
 """
@@ -72,6 +74,7 @@ def _row_to_source(row: sqlite3.Row) -> Source:
     data = dict(row)
     data["enabled"] = bool(data["enabled"])
     data["has_file"] = bool(data.get("has_file"))
+    data["in_cloud"] = bool(data.get("in_cloud"))
     if data.get("error"):  # lỗi ghi lúc xử lý nền (câu tiếng Việt gốc): dịch lúc trả về
         data["error"] = tr(data["error"])
     return Source(**data)
@@ -449,8 +452,9 @@ def reprocess_source(source_id: str, db: sqlite3.Connection = Depends(get_db)):
     if ingestion.is_active(source_id):
         raise HTTPException(409, tr("Nguồn đang được xử lý."))
     if source.type in ingestion.FILE_SOURCE_TYPES:
-        row = db.execute("SELECT file_path FROM sources WHERE id = ?", (source_id,)).fetchone()
-        has_file = bool(row["file_path"]) and ingestion.upload_path(row["file_path"]).is_file()
+        row = db.execute("SELECT file_path, cloud_key FROM sources WHERE id = ?", (source_id,)).fetchone()
+        has_file = bool(row["cloud_key"]) or (bool(row["file_path"])
+                                              and ingestion.upload_path(row["file_path"]).is_file())
         # Không còn file gốc thì vẫn chia đoạn lại được từ phần chữ đã trích lần trước.
         if not has_file and not ingestion.has_stored_text(db, source_id):
             raise HTTPException(409, tr("File gốc không còn trên ổ đĩa. Hãy xoá nguồn và tải lên lại."))
@@ -488,6 +492,7 @@ def delete_source(source_id: str, db: sqlite3.Connection = Depends(get_db)):
         _touch_notebook(db, row["notebook_id"])
     if row["file_path"]:
         ingestion.remove_file_quietly(ingestion.upload_path(row["file_path"]))
+    cloud_sync.kick()   # file của nguồn này trên đám mây (nếu có) đã được trigger xếp vào hàng chờ xoá
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

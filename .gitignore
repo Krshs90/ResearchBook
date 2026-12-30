@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+cloud-storage.json
+backend/app/cloud/google-client.json
 *.pem
 *.key
 *.p12
