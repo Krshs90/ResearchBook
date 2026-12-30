@@ -274,9 +274,9 @@ class Embedder:
         body = {"model": self.model, "inputs": [list(g) for g in groups], "input_type": input_type,
                 "output_dimension": self.dim}
         data = self._post(client, f"{self.base_url}/contextualizedembeddings", body, self._bearer())
-        docs = sorted(data.get("data") or [], key=lambda d: d.get("index", 0))
-        out = [[c.get("embedding") or [] for c in sorted(d.get("data") or [], key=lambda c: c.get("index", 0))]
-               for d in docs]
+        out = [_data_vectors(doc) for doc in _ordered_items(data)]
+        if [len(g) for g in out] != [len(g) for g in groups]:
+            raise EmbeddingError(Msg(N_("số vector trả về không khớp")))
         return out, _usage(data, "total_tokens")
 
     def _openrouter_context(self, client, groups):
@@ -284,12 +284,14 @@ class Embedder:
                 "encoding_format": "float"}
         data = self._post(client, f"{self.base_url}/embeddings", body, self._bearer())
         # OpenRouter trả một danh sách phẳng: "index" đếm qua mọi đoạn, "document_index" = nhóm của đoạn.
-        items = sorted(data.get("data") or [], key=lambda d: d.get("index", 0))
-        if items and all("document_index" in d for d in items):
+        items = _ordered_items(data)
+        if len(items) != sum(len(g) for g in groups):
+            raise EmbeddingError(Msg(N_("số vector trả về không khớp")))
+        if any("document_index" in d for d in items):
             out: list[list[list[float]]] = [[] for _ in groups]
             for d in items:
                 k = d.get("document_index")
-                if not isinstance(k, int) or not 0 <= k < len(groups):
+                if type(k) is not int or not 0 <= k < len(groups):
                     raise EmbeddingError(Msg(N_("{who} trả về vector của nhóm không tồn tại."), who=self.who))
                 out[k].append(d.get("embedding") or [])
         else:
@@ -316,10 +318,22 @@ class Embedder:
         return _data_vectors(data), _usage(data, "total_tokens", "prompt_tokens")
 
 
+def _ordered_items(data: dict) -> list[dict]:
+    items = data.get("data") or []
+    if all(isinstance(item, dict) and item.get("index") is None for item in items):
+        return items
+    by_index = {}
+    for item in items:
+        index = item.get("index") if isinstance(item, dict) else None
+        if type(index) is not int or not 0 <= index < len(items) or index in by_index:
+            raise EmbeddingError(Msg(N_("Dữ liệu không hợp lệ")))
+        by_index[index] = item
+    return [by_index[i] for i in range(len(items))]
+
+
 def _data_vectors(data: dict) -> list[list[float]]:
     """{"data": [{"index": 0, "embedding": [...]}, ...]} (kiểu OpenAI) -> vector theo đúng thứ tự gửi."""
-    items = sorted(data.get("data") or [], key=lambda d: d.get("index", 0))
-    return [d.get("embedding") or [] for d in items]
+    return [d.get("embedding") or [] for d in _ordered_items(data)]
 
 
 def _usage(data: dict, *names: str) -> int:
@@ -355,8 +369,12 @@ def _raise(resp: httpx.Response, who: str) -> None:
 
 
 def _normalize(v: Sequence[float], dim: int = DIM) -> list[float]:
+    if not all(type(x) in (int, float) and math.isfinite(x) for x in v):
+        raise EmbeddingError(Msg(N_("Dữ liệu không hợp lệ")))
     v = list(v[:dim])
-    norm = math.sqrt(sum(x * x for x in v)) or 1.0
+    norm = math.hypot(*v)
+    if not norm or not math.isfinite(norm):
+        raise EmbeddingError(Msg(N_("Dữ liệu không hợp lệ")))
     return [x / norm for x in v]
 
 
