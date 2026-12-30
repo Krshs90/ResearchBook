@@ -442,11 +442,10 @@ function readNpmProxy() {
   let httpProxy = pick(process.env.npm_config_http_proxy || process.env.NPM_CONFIG_HTTP_PROXY || process.env.npm_config_proxy || process.env.NPM_CONFIG_PROXY);
   if (!httpsProxy && !httpProxy) {
     try {
-      const r = spawnSync(IS_WIN ? "npm.cmd" : "npm", ["config", "get", "https-proxy", "proxy"], {
-        encoding: "utf8",
-        timeout: 5000,
-        stdio: ["ignore", "pipe", "ignore"],
-      });
+      const opts = { encoding: "utf8", timeout: 10000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] };
+      const r = IS_WIN
+        ? spawnSync("npm config get https-proxy proxy", { ...opts, shell: true })
+        : spawnSync("npm", ["config", "get", "https-proxy", "proxy"], opts);
       if (r.status === 0 && r.stdout) {
         const lines = r.stdout.trim().split(/\r?\n/);
         const vals = {};
@@ -1917,6 +1916,13 @@ function messages() {
       zh: "无法下载 uv：{error}。请检查网络连接，然后重新运行 rsbook。",
       es: "No se pudo descargar uv: {error}. Revisa tu conexión a internet y vuelve a ejecutar rsbook.",
       de: "uv konnte nicht heruntergeladen werden: {error}. Prüfe deine Internetverbindung und starte rsbook erneut.",
+    },
+    "Chưa tải được uv qua proxy {proxy}: {error}. Kiểm tra kết nối mạng và cấu hình proxy rồi chạy lại rsbook.": {
+      en: "Couldn't download uv through the proxy {proxy}: {error}. Check your internet connection and proxy settings, then run rsbook again.",
+      fr: "Impossible de télécharger uv via le proxy {proxy} : {error}. Vérifiez votre connexion Internet et les réglages du proxy, puis relancez rsbook.",
+      zh: "无法通过代理 {proxy} 下载 uv：{error}。请检查网络连接和代理设置，然后重新运行 rsbook。",
+      es: "No se pudo descargar uv a través del proxy {proxy}: {error}. Revisa tu conexión a internet y la configuración del proxy y vuelve a ejecutar rsbook.",
+      de: "uv konnte nicht über den Proxy {proxy} heruntergeladen werden: {error}. Prüfe deine Internetverbindung und die Proxy-Einstellungen und starte rsbook erneut.",
     },
     "Chưa tải được Python. Kiểm tra kết nối mạng rồi chạy lại rsbook.": {
       en: "Couldn't download Python. Check your internet connection and run rsbook again.",

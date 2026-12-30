@@ -369,6 +369,17 @@ try {
         assert.strictEqual(ctx.proxyFor("https://example.com/a", { npm_config_https_proxy: "" }), null);
       });
 
+      const npmrc = path.join(tmp, "proxy.npmrc");
+      fs.writeFileSync(npmrc, "https-proxy=http://npm-proxy.example:8080\n");
+      const savedNpmrc = process.env.NPM_CONFIG_USERCONFIG;
+      process.env.NPM_CONFIG_USERCONFIG = npmrc;
+      const npmProxy = ctx.readNpmProxy();
+      if (savedNpmrc === undefined) delete process.env.NPM_CONFIG_USERCONFIG;
+      else process.env.NPM_CONFIG_USERCONFIG = savedNpmrc;
+      check("proxy: đọc được proxy trong cấu hình npm", () => {
+        assert.strictEqual(new URL(npmProxy.https).origin, "http://npm-proxy.example:8080");
+      });
+
       const proxiedRes = await ctx.get("http://external.example/latest", 5000);
       let proxiedBody = "";
       for await (const chunk of proxiedRes) proxiedBody += chunk;
