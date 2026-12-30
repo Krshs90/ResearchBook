@@ -14,6 +14,7 @@ log = logging.getLogger("researchbook.studio.auto")
 _jobs: queue.Queue[tuple[str, str]] = queue.Queue()
 _pending: Counter[str] = Counter()
 _errors: dict[str, str] = {}
+_skipped: dict[str, list[str]] = {}
 _lock = threading.Lock()
 _thread: threading.Thread | None = None
 
@@ -28,9 +29,44 @@ def last_error(notebook_id: str) -> str | None:
         return _errors.get(notebook_id)
 
 
+def skipped_sources(notebook_id: str) -> list[str]:
+    with _lock:
+        return list(_skipped.get(notebook_id, ()))
+
+
+def _record_skip(notebook_id: str, source_id: str, message: str) -> None:
+    with _lock:
+        _errors[notebook_id] = message
+        items = _skipped.setdefault(notebook_id, [])
+        if source_id not in items:
+            items.append(source_id)
+
+
+def _clear_skip(notebook_id: str, source_id: str) -> None:
+    with _lock:
+        items = _skipped.get(notebook_id)
+        if items and source_id in items:
+            items.remove(source_id)
+            if not items:
+                _skipped.pop(notebook_id, None)
+
+
 def clear_error(notebook_id: str) -> None:
     with _lock:
         _errors.pop(notebook_id, None)
+
+
+def retry_skipped(notebook_id: str) -> int:
+    """Xếp lịch chạy lại các nguồn đã bị bỏ qua do lỗi / chạm hạn mức chi tiêu."""
+    queued = 0
+    for source_id in skipped_sources(notebook_id):
+        if schedule(notebook_id, source_id):
+            queued += 1
+        else:
+            _clear_skip(notebook_id, source_id)
+    if queued:
+        clear_error(notebook_id)
+    return queued
 
 
 def _error_of(chunk: str) -> str | None:
@@ -104,9 +140,12 @@ def build_request(conn, registry, notebook_id: str, source_id: str):
         return None
     try:
         info, provider = studio_model(registry, None, nb["studio_model"])
-    except ModelError:
+    except ModelError as exc:
+        _record_skip(notebook_id, source_id, exc.message)
         return None
-    if budget.status(conn).blocked_for(info.provider):
+    st = budget.status(conn)
+    if st.blocked_for(info.provider):
+        _record_skip(notebook_id, source_id, st.message_for(info.provider))
         return None
     lang, setting, _ = output_lang(conn, notebook_id)
     with use_lang(lang):
@@ -142,12 +181,13 @@ async def run_one(notebook_id: str, source_id: str, registry=None) -> bool:
     error = None
     async for chunk in run_studio(req):
         error = _error_of(chunk) or error
-    with _lock:
-        if error:
-            _errors[notebook_id] = error
-        else:
+    if error:
+        _record_skip(notebook_id, source_id, error)
+    else:
+        _clear_skip(notebook_id, source_id)
+        with _lock:
             _errors.pop(notebook_id, None)
     return error is None
 
 
-__all__ = ["build_request", "clear_error", "last_error", "pending", "run_one", "schedule"]
+__all__ = ["build_request", "clear_error", "last_error", "pending", "retry_skipped", "run_one", "schedule", "skipped_sources"]

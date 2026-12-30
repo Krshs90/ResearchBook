@@ -131,7 +131,7 @@ def test_run_template_on_one_source(client, studio, nb):
 def test_auto_template_setting(client, nb):
     nid, _ = nb
     assert client.get(f"/api/notebooks/{nid}/auto-template").json() == {
-        "template_id": None, "template_name": None, "running": 0, "last_error": None}
+        "template_id": None, "template_name": None, "running": 0, "last_error": None, "skipped_sources": []}
     t = client.post("/api/prompt-templates", json={"name": "Tự động", "prompt": "Tóm tắt."}).json()
     r = client.put(f"/api/notebooks/{nid}/auto-template", json={"template_id": t["id"]})
     assert r.status_code == 200 and r.json()["template_name"] == "Tự động"
@@ -200,4 +200,51 @@ def test_auto_template_failure_is_reported(client, studio, nb, monkeypatch):
     assert client.get(f"/api/notebooks/{nid}/auto-template").json()["last_error"] == "Key hỏng"
     client.put(f"/api/notebooks/{nid}/auto-template", json={"template_id": "builtin-takeaways"})
     assert client.get(f"/api/notebooks/{nid}/auto-template").json()["last_error"] is None
+    client.put(f"/api/notebooks/{nid}/auto-template", json={"template_id": None})
+
+
+def test_auto_template_reports_budget_and_model_errors_and_retries(client, studio, nb, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.main import app as fastapi_app
+    from app.providers.registry import ModelError, get_registry
+    from app.services import budget
+    from app.studio import auto
+
+    nid, sid = nb
+    registry = fastapi_app.dependency_overrides[get_registry]()
+    client.put(f"/api/notebooks/{nid}/auto-template", json={"template_id": "builtin-takeaways"})
+
+    # No model available -> last_error saved and source remembered as skipped.
+    class NoModelRegistry:
+        def studio_default_model(self):
+            return None
+
+        def resolve(self, _name):
+            raise ModelError("no_model", "Chưa có model Studio")
+
+    assert asyncio.run(auto.run_one(nid, sid, NoModelRegistry())) is False
+    state = client.get(f"/api/notebooks/{nid}/auto-template").json()
+    assert state["last_error"] and "Chưa" in state["last_error"]
+    assert state["skipped_sources"] == [sid]
+
+    # Spending limit reached -> last_error shows limit message and source stays skipped.
+    blocked = SimpleNamespace(
+        blocked_for=lambda _provider: True,
+        message_for=lambda _provider: "Đã chạm hạn mức chi tiêu",
+    )
+    monkeypatch.setattr(budget, "status", lambda _conn: blocked)
+    assert asyncio.run(auto.run_one(nid, sid, registry)) is False
+    state = client.get(f"/api/notebooks/{nid}/auto-template").json()
+    assert state["last_error"] == "Đã chạm hạn mức chi tiêu"
+    assert state["skipped_sources"] == [sid]
+
+    # Once unblocked, retry/run_one processes the skipped source and clears error + skipped list.
+    allowed = SimpleNamespace(blocked_for=lambda _provider: False, message_for=lambda _provider: "")
+    monkeypatch.setattr(budget, "status", lambda _conn: allowed)
+    assert asyncio.run(auto.run_one(nid, sid, registry)) is True
+    state = client.get(f"/api/notebooks/{nid}/auto-template").json()
+    assert state["last_error"] is None
+    assert state["skipped_sources"] == []
     client.put(f"/api/notebooks/{nid}/auto-template", json={"template_id": None})
