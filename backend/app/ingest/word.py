@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import zipfile
+from copy import deepcopy
 from pathlib import Path
 
 from ..i18n import tr
@@ -74,30 +75,57 @@ def _wrap(text: str, bold: bool, italic: bool, underline: bool, strike: bool) ->
     return f"{lead}{core}{trail}"
 
 
+def _iter_runs(container, parent):
+    """Duyệt các w:r theo thứ tự, lấy phần chữ gốc của w:rubyBase và bỏ qua w:rt (furigana)."""
+    from docx.oxml.ns import qn
+    from docx.text.run import Run
+
+    r_tag = qn("w:r")
+    rpr_tag = qn("w:rPr")
+    hyperlink_tag = qn("w:hyperlink")
+    ruby_tag = qn("w:ruby")
+    ruby_base_tag = qn("w:rubyBase")
+    for child in container:
+        if child.tag == r_tag and child.find(ruby_tag) is None:
+            yield Run(child, parent)
+        elif child.tag == r_tag:
+            for i, sub in enumerate(child):
+                if sub.tag == ruby_tag:
+                    yield from _iter_runs([sub], parent)
+                elif sub.tag != rpr_tag:
+                    part = deepcopy(child)
+                    for j, other in reversed(list(enumerate(part))):
+                        if j != i and other.tag != rpr_tag:
+                            part.remove(other)
+                    yield Run(part, parent)
+        elif child.tag == hyperlink_tag:
+            yield from _iter_runs(child, parent)
+        elif child.tag == ruby_tag:
+            for sub in child:
+                if sub.tag == ruby_base_tag:
+                    yield from _iter_runs(sub, parent)
+
+
 def _inline_markdown(paragraph, plain: bool) -> str:
     """Nội dung đoạn văn kèm định dạng chữ. plain=True: bỏ định dạng (vd. tiêu đề)."""
     style = paragraph.style
     para_font = style.font if style is not None else None
     pieces: list[tuple[str, tuple[bool, bool, bool, bool]]] = []
-    for item in paragraph.iter_inner_content():
-        runs = getattr(item, "runs", None)  # Hyperlink chứa nhiều run
-        for run in runs if runs is not None else [item]:
-            text = run.text
-            if not text:
-                continue
-            marks = (False, False, False, False) if plain else _run_marks(run, para_font)
-            # Gộp các run liền nhau có cùng định dạng (Word hay cắt chữ thành nhiều run).
-            if pieces and pieces[-1][1] == marks:
-                pieces[-1] = (pieces[-1][0] + text, marks)
-            else:
-                pieces.append((text, marks))
+    for run in _iter_runs(paragraph._p, paragraph):
+        text = run.text
+        if not text:
+            continue
+        marks = (False, False, False, False) if plain else _run_marks(run, para_font)
+        # Gộp các run liền nhau có cùng định dạng (Word hay cắt chữ thành nhiều run).
+        if pieces and pieces[-1][1] == marks:
+            pieces[-1] = (pieces[-1][0] + text, marks)
+        else:
+            pieces.append((text, marks))
     out = "".join(_wrap(t, *m) for t, m in pieces)
     return " ".join(out.split())
 
 
 def _paragraph_to_text(paragraph) -> str:
-    if not paragraph.text.strip():
-        return ""
     style = paragraph.style
     name = (style.name or "") if style is not None else ""
     sid = (style.style_id or "") if style is not None else ""
@@ -122,7 +150,8 @@ def _table_to_text(table) -> str:
             if cell._tc is prev_tc:
                 continue
             prev_tc = cell._tc
-            cells.append(" ".join(cell.text.split()))
+            text = " ".join("".join(run.text for run in _iter_runs(p._p, p)) for p in cell.paragraphs)
+            cells.append(" ".join(text.split()))
         if any(cells):
             lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)

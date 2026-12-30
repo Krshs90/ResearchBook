@@ -24,7 +24,7 @@ _BLOCKS = frozenset(
     "body html center details summary fieldset form hr pre table li caption tr td th tbody thead tfoot".split()
 )
 _ALWAYS_SKIP = frozenset("head script style noscript template svg math iframe object embed button select "
-                         "textarea input canvas video audio map".split())
+                         "textarea input canvas video audio map rt rp".split())
 _BOLD = frozenset({"b", "strong"})
 _ITALIC = frozenset({"i", "em", "cite", "dfn"})
 # Trang web lưu về máy: phần khung của trang (menu, đầu / chân trang, khung bên, form) không phải nội dung.
