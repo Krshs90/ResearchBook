@@ -30,6 +30,13 @@ def test_shift_jis_html_decodes_cp932_chars():
     assert "髙①" in "".join(root.itertext())
 
 
+def test_xhtml_with_xml_declaration_parses():
+    raw = b'<?xml version="1.0" encoding="utf-8"?><html><body><p>Chapter text inside EPUB.</p></body></html>'
+    root = parse_html(raw)
+    assert root is not None
+    assert "Chapter text inside EPUB." in "".join(root.itertext())
+
+
 def test_cp1252_wins_tie_over_cp1250():
     es = "El año pasado estuvimos en España con el niño pequeño y mañana volvemos allí.".encode("cp1252")
     fr = "Il était près de la fenêtre quand elle est arrivée à Paris avec son frère.".encode("cp1252")

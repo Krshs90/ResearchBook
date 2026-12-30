@@ -273,9 +273,9 @@ def parse_html(data: bytes, encoding: str | None = None):
         text = data.decode(enc, errors="replace")
     except LookupError:
         text = data.decode("utf-8", errors="replace")
-    parser = html.HTMLParser(remove_comments=True)
+    parser = html.HTMLParser(encoding="utf-8", remove_comments=True)
     try:
-        return html.document_fromstring(text, parser=parser)
+        return html.document_fromstring(text.encode("utf-8"), parser=parser)
     except (etree.ParserError, ValueError, LookupError):
         return None
 
