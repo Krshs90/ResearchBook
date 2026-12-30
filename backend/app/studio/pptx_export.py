@@ -143,7 +143,7 @@ class Deck:
 
 _CITE = re.compile(r"\s*\[(\s*\d{1,3}(?:\s*(?:[,;]|[-–])\s*\d{1,3})*\s*)\](?!\()")
 _PART = re.compile(r"(\d{1,3})\s*[-–]\s*(\d{1,3})|(\d{1,3})")
-_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 _BULLET = re.compile(r"^(\s*)[-*+•]\s+(.*)$")
 _NUMBER = re.compile(r"^(\s*)(\d{1,3}[.)])\s+(.*)$")
 _QUOTE = re.compile(r"^\s{0,3}>\s?(.*)$")
@@ -629,7 +629,12 @@ def _finish(c: _Canvas, ctx: _Ctx, split: bool = False) -> str:
     return _sld(c)
 
 
-def _bullet_ppr(item: Item, size: float, ctx: _Ctx) -> str:
+def _marker_num(marker: str, default: int) -> int:
+    m = re.match(r"(\d+)", marker or "")
+    return int(m.group(1)) if m else default
+
+
+def _bullet_ppr(item: Item, size: float, ctx: _Ctx, start_at: int | None = None) -> str:
     th = ctx.th
     space = size * 0.5
     if item.bullet:
@@ -644,8 +649,9 @@ def _bullet_ppr(item: Item, size: float, ctx: _Ctx) -> str:
         return _ppr("l", space, 108, extra, mar, -BULLET_INDENT_PT * 12700, min(item.level, 8))
     if item.marker:
         mar = int((BULLET_INDENT_PT + LEVEL_INDENT_PT * item.level) * 12700)
+        start = f' startAt="{start_at}"' if start_at and start_at != 1 else ""
         extra = (f'<a:buClr>{_clr(th.accent)}</a:buClr><a:buSzPct val="100000"/><a:buFont typeface="{th.body_font}"/>'
-                 '<a:buAutoNum type="arabicPeriod"/>')
+                 f'<a:buAutoNum type="arabicPeriod"{start}/>')
         return _ppr("l", space, 108, extra, mar, -BULLET_INDENT_PT * 12700, min(item.level, 8))
     return _ppr("l", space, 108, "<a:buNone/>", int(LEVEL_INDENT_PT * item.level * 12700), 0)
 
@@ -653,12 +659,25 @@ def _bullet_ppr(item: Item, size: float, ctx: _Ctx) -> str:
 def _items_xml(items: list[Item], size: float, ctx: _Ctx) -> str:
     th = ctx.th
     paras = []
+    expected_num: dict[int, int] = {}
     for it in items:
         sz = size * (0.9 if it.level else 1.0)
         color = th.title if it.bold else th.text
         font = th.title_font if it.bold else th.body_font
         runs = _runs_xml(inline_runs(it.text), ctx.lg, sz, color, font=font, bold=it.bold, strong=th.title)
-        paras.append(_p(runs, ctx.lg, sz, color, font, _bullet_ppr(it, size, ctx)))
+        start_at: int | None = None
+        if it.marker:
+            num = _marker_num(it.marker, 1)
+            prev = expected_num.get(it.level)
+            if prev is None or num != prev:
+                start_at = num
+            expected_num[it.level] = num + 1
+            for lv in [k for k in expected_num if k > it.level]:
+                del expected_num[lv]
+        else:
+            for lv in [k for k in expected_num if k >= it.level]:
+                del expected_num[lv]
+        paras.append(_p(runs, ctx.lg, sz, color, font, _bullet_ppr(it, size, ctx, start_at=start_at)))
     return "".join(paras)
 
 
@@ -778,6 +797,10 @@ def _stats_slide(slide: Slide, ctx: _Ctx) -> str | None:
 def _steps_slide(slide: Slide, ctx: _Ctx) -> str | None:
     th = ctx.th
     groups = step_groups(slide.items)
+    step_nums = [
+        _marker_num(it.marker, idx + 1)
+        for idx, it in enumerate(i for i in slide.items if i.level == 0 and i.marker)
+    ]
     n = len(groups)
     parts = []
     for text, extra in groups:
@@ -805,8 +828,8 @@ def _steps_slide(slide: Slide, ctx: _Ctx) -> str | None:
             cx = MX + k * cw + cw / 2
             c.rect((cx - d / 2, cy, d, d), circle_fill, geom="ellipse", name="Step Dot")
             c.text((cx - d / 2, cy, d, d),
-                   _p(_runs_xml([Run(str(k + 1))], ctx.lg, 18, circle_text, font=th.title_font, bold=True), ctx.lg,
-                      18, circle_text, th.title_font, _ppr("ctr")), anchor="ctr", name="Step Number")
+                   _p(_runs_xml([Run(str(step_nums[k]))], ctx.lg, 18, circle_text, font=th.title_font, bold=True),
+                      ctx.lg, 18, circle_text, th.title_font, _ppr("ctr")), anchor="ctr", name="Step Number")
             ty = cy + d + 0.3
             c.text((cx - inner / 2, ty, inner, title_h + 0.05),
                    _md_p(lead, ctx, title_size, th.title, font=th.title_font, bold=th.title_bold, align="ctr",
@@ -832,8 +855,8 @@ def _steps_slide(slide: Slide, ctx: _Ctx) -> str | None:
         y = BODY_TOP + k * row_h
         c.rect((MX, y + (row_h - d) / 2, d, d), circle_fill, geom="ellipse", name="Step Dot")
         c.text((MX, y + (row_h - d) / 2, d, d),
-               _p(_runs_xml([Run(str(k + 1))], ctx.lg, 15, circle_text, font=th.title_font, bold=True), ctx.lg, 15,
-                  circle_text, th.title_font, _ppr("ctr")), anchor="ctr", name="Step Number")
+               _p(_runs_xml([Run(str(step_nums[k]))], ctx.lg, 15, circle_text, font=th.title_font, bold=True), ctx.lg,
+                  15, circle_text, th.title_font, _ppr("ctr")), anchor="ctr", name="Step Number")
         c.text((MX + d + 0.35, y, text_w, row_h), _md_p(line, ctx, size, th.text, strong=th.title, spacing=105),
                anchor="ctr", name="Step Text")
         if k < n - 1:

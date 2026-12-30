@@ -45,7 +45,7 @@ class Run:
 
 
 _FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
-_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 _HR = re.compile(r"^\s{0,3}([-*_])(?:\s*\1){2,}\s*$")
 _BULLET = re.compile(r"^(\s*)[-*+•]\s+(.*)$")
 _NUMBER = re.compile(r"^(\s*)(\d{1,4}[.)])\s+(.*)$")
@@ -55,6 +55,11 @@ _TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$")
 
 def _indent(prefix: str) -> int:
     return len(prefix.replace("\t", "    "))
+
+
+def _strip_indent(line: str, cols: int) -> str:
+    expanded = line.expandtabs(4)
+    return expanded[cols:] if expanded[:cols].isspace() else line.lstrip()
 
 
 def _cells(line: str) -> list[str]:
@@ -82,14 +87,23 @@ def parse_blocks(md: str) -> list[Block]:
     while i < len(lines):
         line = lines[i]
         stripped = line.strip()
-        fence = _FENCE.match(line)
+        fence = _FENCE.match(line) or (
+            re.match(r"^(\s+)(`{3,}|~{3,})", line)
+            if in_list and not para and blocks and blocks[-1].kind in ("bullet", "number")
+            else None
+        )
         if fence:
             flush()
-            mark = fence.group(1)
+            if fence.re is _FENCE:
+                mark = fence.group(1)
+                strip_cols = 0
+            else:
+                strip_cols = _indent(fence.group(1))
+                mark = fence.group(2)
             body: list[str] = []
             i += 1
             while i < len(lines) and not lines[i].strip().startswith(mark):
-                body.append(lines[i])
+                body.append(_strip_indent(lines[i], strip_cols) if strip_cols else lines[i])
                 i += 1
             blocks.append(Block("code", "\n".join(body)))
             i += 1
@@ -245,12 +259,25 @@ def _runs(text: str, st: _Style) -> list[Run]:
     return out
 
 
+_CODE_SPAN = re.compile(r"(`+)(.+?)\1")
+
+
 def inline_runs(text: str) -> list[Run]:
     """Chữ trong một dòng -> các đoạn chữ có định dạng (đậm / nghiêng / gạch chân / gạch ngang / mã / link)."""
-    runs = _runs(_escape(xml_safe(text)), _Style())
+    safe = xml_safe(text)
+    parts: list[Run] = []
+    pos = 0
+    for m in _CODE_SPAN.finditer(safe):
+        if m.start() > pos:
+            parts.extend(_runs(_escape(safe[pos:m.start()]), _Style()))
+        parts.append(Run(m.group(2), code=True))
+        pos = m.end()
+    if pos < len(safe):
+        parts.extend(_runs(_escape(safe[pos:]), _Style()))
     merged: list[Run] = []
-    for r in runs:
-        r.text = _restore(r.text)
+    for r in parts:
+        if not r.code:
+            r.text = _restore(r.text)
         if not r.text:
             continue
         prev = merged[-1] if merged else None
