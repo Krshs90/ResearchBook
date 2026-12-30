@@ -137,11 +137,12 @@ class SystemStatus(BaseModel):
     version: str
     instance: str                   # đổi mỗi lần máy chủ khởi động (giao diện chờ bản mới chạy)
     started_at: float
-    mode: str                       # start | dev | manual | npm (cài bằng npm, lệnh rsbook)
+    mode: str                       # start | dev | manual | npm | docker
     managed: bool                   # chạy bằng start.bat / dev.bat / rsbook (tắt hẳn / khởi động lại được)
     can_restart: bool
     busy: str | None = None         # đang tắt / khởi động lại
     update_available: bool
+    update_checked: bool = True     # false khi không kiểm tra được bản mới (vd. docker)
     reasons: list[str]
     update_kind: str = "restart"    # restart: chạy lại mã đã có trên máy | npm: tải bản mới từ npm
     latest_version: str | None = None  # bản mới nhất trên npm (bản cài bằng npm)

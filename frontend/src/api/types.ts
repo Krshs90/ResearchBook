@@ -61,12 +61,14 @@ export interface SystemStatus {
   /** Đổi mỗi lần máy chủ khởi động: sau "Cập nhật", giao diện chờ giá trị này đổi rồi tải lại trang. */
   instance: string;
   started_at: number;
-  mode: "start" | "dev" | "manual" | "npm";
+  mode: "start" | "dev" | "manual" | "npm" | "docker";
   /** Chạy bằng start.bat / dev.bat / lệnh rsbook: tắt hẳn và khởi động lại được. */
   managed: boolean;
   can_restart: boolean;
   busy: "shutdown" | "restart" | "update" | null;
   update_available: boolean;
+  /** false khi không kiểm tra được bản mới (vd. chạy trong Docker). */
+  update_checked?: boolean;
   reasons: string[];
   /** restart: chạy lại mã đã có trên máy; npm: tải bản mới từ npm rồi chạy lại. */
   update_kind: "restart" | "npm";

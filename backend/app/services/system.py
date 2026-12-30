@@ -93,7 +93,7 @@ _cache: dict[str, Any] = {"at": 0.0, "value": None}
 
 
 def mode() -> str:
-    """start: chạy bằng start.bat | dev: dev.bat (hot reload) | manual: tự chạy uvicorn."""
+    """start: chạy bằng start.bat | dev: dev.bat (hot reload) | npm: rsbook | docker: container | manual: tự chạy."""
     return os.environ.get(MODE_ENV, "").strip() or "manual"
 
 
@@ -175,6 +175,8 @@ def latest_version(fresh: bool = False) -> str | None:
 
 def update_reasons(fresh: bool = False) -> list[tuple[str, dict[str, str]]]:
     """[(câu tiếng Việt gốc, biến)]: được lưu đệm chung cho mọi người xem nên dịch lúc trả về (status())."""
+    if mode() == "docker":
+        return []
     if mode() == "npm":
         latest = latest_version(fresh)
         if not is_newer(latest):
@@ -210,6 +212,7 @@ def status(fresh: bool = False) -> dict[str, Any]:
         "can_restart": managed(),
         "busy": _requested["action"],
         "update_kind": "npm" if mode() == "npm" else "restart",
+        "update_checked": mode() != "docker",
         **_cache["value"],
         "reasons": [tr(text, **args) for text, args in _cache["value"]["reasons"]],
     }

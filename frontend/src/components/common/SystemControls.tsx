@@ -135,7 +135,19 @@ function leavePage(): void {
 }
 
 export function ShutdownButton() {
+  const st = useSystemStatus();
   const [busy, setBusy] = useState(false);
+  if (st.data?.mode === "docker") {
+    return (
+      <span
+        title={t("Đang chạy trong Docker. Dùng `docker compose down` hoặc `docker stop` để tắt.")}
+        aria-label={t("Dừng container bằng docker compose down")}
+        className="inline-flex size-8 shrink-0 cursor-default items-center justify-center rounded-xl border border-line bg-subtle text-fg-3"
+      >
+        <Power className="size-4" strokeWidth={2} />
+      </span>
+    );
+  }
   const run = async () => {
     const ok = await askConfirm({
       title: t("Tắt ResearchBook?"),
@@ -178,6 +190,7 @@ export function useUpdateApp() {
 
   const data: SystemStatus | undefined = st.data;
   const available = !!data?.update_available;
+  const checked = data?.update_checked !== false && data?.mode !== "docker";
   const canClick = available && !!data?.can_restart && !busy;
 
   const recheck = async () => {
@@ -216,18 +229,20 @@ export function useUpdateApp() {
     }
   };
 
-  return { data, available, canClick, busy, update, recheck };
+  return { data, available, checked, canClick, busy, update, recheck };
 }
 
 export function VersionBadge() {
-  const { data, available, canClick, busy, update, recheck } = useUpdateApp();
+  const { data, available, checked, canClick, busy, update, recheck } = useUpdateApp();
 
   if (!data) return null;
   const title = available
     ? data.can_restart
       ? t("Có bản ResearchBook mới. Bấm để cập nhật.")
       : t("Có bản ResearchBook mới. Tắt rồi mở lại ResearchBook để dùng bản mới.")
-    : t("Bạn đang dùng bản mới nhất");
+    : checked
+      ? t("Bạn đang dùng bản mới nhất")
+      : t("Chưa kiểm tra cập nhật tự động. Với Docker, dùng `docker compose pull` rồi khởi động lại.");
 
   // Một viên thuốc gọn: [logo  ResearchBook  v 1.5 | trạng thái cập nhật].
   return (
@@ -265,10 +280,10 @@ export function VersionBadge() {
             <Loader2 className="size-3.5 animate-spin" />
           ) : available ? (
             <RefreshCw className="size-3.5" />
-          ) : (
+          ) : checked ? (
             <CircleCheck className="size-3.5 text-ok" />
-          )}
-          {available ? t("Cập nhật bản mới") : t("Đã là bản mới nhất")}
+          ) : null}
+          {available ? t("Cập nhật bản mới") : checked ? t("Đã là bản mới nhất") : t("Chưa kiểm tra cập nhật")}
         </button>
       </div>
     </div>

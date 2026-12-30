@@ -44,7 +44,25 @@ def test_status_reports_version_and_no_update(client, ctl):
     assert body["version"] == __version__ and re.fullmatch(r"\d+\.\d+(\.\d+)?", __version__)  # vd. "1.2", "1.6.5"
     assert body["mode"] == "start" and body["managed"] and body["can_restart"]
     assert body["update_available"] is False and body["reasons"] == []
+    assert body["update_checked"] is True
     assert len(body["instance"]) == 12 and body["busy"] is None
+
+
+def test_docker_mode_marks_update_unchecked(client, monkeypatch):
+    monkeypatch.delenv(system.CONTROL_ENV, raising=False)
+    monkeypatch.setenv(system.MODE_ENV, "docker")
+    monkeypatch.setattr(system, "_STARTED_STAMP", system.backend_stamp() - 1)
+    system._reset_for_tests()
+    try:
+        body = client.get("/api/system?fresh=true").json()
+        assert body["mode"] == "docker"
+        assert body["update_checked"] is False
+        assert body["update_available"] is False
+        assert body["reasons"] == []
+    finally:
+        system._reset_for_tests()
+    dockerfile = (system.ROOT_DIR / "Dockerfile").read_text(encoding="utf-8")
+    assert "RESEARCHBOOK_MODE=docker" in dockerfile
 
 
 def test_update_detected_when_backend_code_is_newer(client, ctl, monkeypatch):
