@@ -141,6 +141,91 @@ def _content(m: ChatMessage, images: bool) -> Any:
     return parts
 
 
+_THINK_OPEN = "<think>"
+_THINK_CLOSE = "</think>"
+_THINK_START_LIMIT = 4096
+
+
+class _ThinkTagSplitter:
+    """Tách khối <think>...</think> ở đầu luồng (hoặc thẻ đóng </think> lẻ) thành sự kiện thinking."""
+
+    def __init__(self) -> None:
+        self._state = "start"   # start | thinking | answer
+        self._buf = ""
+
+    def feed(self, text: str) -> list[tuple[str, str]]:
+        out: list[tuple[str, str]] = []
+        if self._state == "answer":
+            return [("token", text)] if text else []
+        self._buf += text
+        while True:
+            if self._state == "start":
+                stripped = self._buf.lstrip()
+                if not stripped:
+                    break
+                if stripped.startswith(_THINK_OPEN):
+                    self._state = "thinking"
+                    self._buf = stripped[len(_THINK_OPEN):]
+                    continue
+                open_idx = stripped.find(_THINK_OPEN)
+                close_idx = stripped.find(_THINK_CLOSE)
+                if close_idx >= 0 and (open_idx < 0 or close_idx < open_idx):
+                    before = stripped[:close_idx]
+                    if before:
+                        out.append(("thinking", before))
+                    self._state = "answer"
+                    rest = stripped[close_idx + len(_THINK_CLOSE):].lstrip()
+                    self._buf = ""
+                    if rest:
+                        out.append(("token", rest))
+                    break
+                if open_idx > 0 or len(stripped) >= _THINK_START_LIMIT:
+                    self._state = "answer"
+                    out.append(("token", self._buf))
+                    self._buf = ""
+                    break
+                break
+            elif self._state == "thinking":
+                idx = self._buf.find(_THINK_CLOSE)
+                if idx >= 0:
+                    if idx:
+                        out.append(("thinking", self._buf[:idx]))
+                    self._state = "answer"
+                    rest = self._buf[idx + len(_THINK_CLOSE):].lstrip()
+                    self._buf = ""
+                    if rest:
+                        out.append(("token", rest))
+                    break
+                keep = self._partial_suffix(self._buf, _THINK_CLOSE)
+                if keep:
+                    emit = self._buf[:-keep]
+                    if emit:
+                        out.append(("thinking", emit))
+                    self._buf = self._buf[-keep:]
+                elif self._buf:
+                    out.append(("thinking", self._buf))
+                    self._buf = ""
+                break
+        return out
+
+    def flush(self) -> list[tuple[str, str]]:
+        if not self._buf:
+            return []
+        buf = self._buf
+        self._buf = ""
+        if self._state == "thinking":
+            return [("thinking", buf)]
+        return [("token", buf)]
+
+    @staticmethod
+    def _partial_suffix(text: str, tag: str) -> int:
+        max_len = min(len(text), len(tag) - 1)
+        for n in range(max_len, 0, -1):
+            if text.endswith(tag[:n]):
+                return n
+        return 0
+
+
 class OpenAICompatProvider(HTTPProvider):
     """Phần chung; mỗi hãng là một lớp con nhỏ bên dưới."""
 
@@ -178,6 +263,7 @@ class OpenAICompatProvider(HTTPProvider):
         usage = Usage()
         finish: str | None = None
         done = False
+        think = _ThinkTagSplitter()
         async for ev in events:
             if ev.data.strip() == "[DONE]":
                 done = True
@@ -198,13 +284,16 @@ class OpenAICompatProvider(HTTPProvider):
                         break
                 text = delta.get("content")
                 if isinstance(text, str) and text:
-                    yield StreamEvent.token(text)
+                    for kind, piece in think.feed(text):
+                        yield StreamEvent.thinking(piece) if kind == "thinking" else StreamEvent.token(piece)
                 finish = choice.get("finish_reason") or finish
                 if isinstance(choice.get("usage"), dict):
                     self.merge_usage(usage, choice["usage"])
             u = data.get("usage") or (data.get("x_groq") or {}).get("usage")
             if isinstance(u, dict):
                 self.merge_usage(usage, u)
+        for kind, piece in think.flush():
+            yield StreamEvent.thinking(piece) if kind == "thinking" else StreamEvent.token(piece)
         if not done and finish is None:
             raise self.abort("interrupted", model, detail="luồng kết thúc khi chưa có [DONE]")  # i18n-ignore
         if finish == "content_filter":
