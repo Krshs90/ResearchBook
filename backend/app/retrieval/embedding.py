@@ -320,6 +320,8 @@ class Embedder:
 
 def _ordered_items(data: dict) -> list[dict]:
     items = data.get("data") or []
+    if all(isinstance(item, dict) and item.get("index") is None for item in items):
+        return items
     by_index = {}
     for item in items:
         index = item.get("index") if isinstance(item, dict) else None

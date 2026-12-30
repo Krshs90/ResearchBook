@@ -207,6 +207,15 @@ def test_invalid_batch_is_not_saved(voyage_nb, monkeypatch, bad_item):
         conn.close()
 
 
+def test_response_without_any_index_keeps_the_sent_order(monkeypatch):
+    emb = Embedder("openrouter", "qwen/qwen3-embedding-8b", "sk-or", "https://or.test/api/v1", 1024)
+    first, second = _vec(1024), _vec(1024, 0, 1)
+    monkeypatch.setattr(Embedder, "_post", lambda *args: {"data": [{"embedding": first}, {"embedding": second}]})
+    vectors, _ = emb.embed(["a", "b"], query=False)
+    assert vectors == [embedding._normalize(first, 1024), embedding._normalize(second, 1024)]
+    assert vectors[0] != vectors[1]
+
+
 def test_truncation_checks_the_full_response_and_the_retained_norm():
     emb = Embedder("openrouter", "qwen/qwen3-embedding-8b", "sk-or", "https://or.test/api/v1", 1024)
     with pytest.raises(EmbeddingError):
