@@ -1019,19 +1019,30 @@ const TOOLS = [
       let error = null;
       let written = 0;
       let lastReport = 0;
-      for await (const ev of events) {
-        if (ev.event === "progress") {
-          const d = ev.data;
-          ctx.progress(d.message || `${d.stage}: ${d.done}/${d.total}`, d.done, d.total);
-        } else if (ev.event === "token") {
-          written += (ev.data.text || "").length;
-          if (Date.now() - lastReport > 2000) {
-            lastReport = Date.now();
-            ctx.progress(`Đang viết (${written} ký tự)...`);
-          }
-        } else if (ev.event === "usage") usage = ev.data;
-        else if (ev.event === "done") note = ev.data.note || { id: ev.data.note_id };
-        else if (ev.event === "error") error = ev.data.message || "Lỗi khi chạy Studio";
+      try {
+        for await (const ev of events) {
+          if (ev.event === "progress") {
+            const d = ev.data;
+            ctx.progress(d.message || `${d.stage}: ${d.done}/${d.total}`, d.done, d.total);
+          } else if (ev.event === "token") {
+            written += (ev.data.text || "").length;
+            if (Date.now() - lastReport > 2000) {
+              lastReport = Date.now();
+              ctx.progress(`Đang viết (${written} ký tự)...`);
+            }
+          } else if (ev.event === "usage") usage = ev.data;
+          else if (ev.event === "done") note = ev.data.note || { id: ev.data.note_id };
+          else if (ev.event === "error") error = ev.data.message || "Lỗi khi chạy Studio";
+        }
+      } catch (e) {
+        if (e instanceof UserError && (e.code === "NETWORK" || e.code === "TIMEOUT")) {
+          throw new UserError(
+            `${e.message} Tác vụ Studio có thể vẫn đang chạy hoặc đã lưu ghi chú trên ResearchBook.`,
+            "STREAM_INTERRUPTED",
+            "Đừng gọi lại ngay (có thể tốn phí hai lần). Hãy kiểm tra list_notes trước.",
+          );
+        }
+        throw e;
       }
       if (!note) throw new UserError(error || "Studio không trả về kết quả.", "AI_ERROR");
       if (typeof note.content !== "string" || !note.content) {

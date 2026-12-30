@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -26,6 +28,43 @@ from ..studio.service import StudioRequest, run_studio
 router = APIRouter(tags=["studio"])
 
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+SSE_KEEPALIVE_SECONDS = 15.0
+_END = object()
+
+
+async def _with_keepalive(stream: AsyncIterator[str], interval: float = SSE_KEEPALIVE_SECONDS) -> AsyncIterator[str]:
+    """Phát comment SSE `: ping` định kỳ khi tác vụ im lặng (vd. đọc từng phần hoặc suy luận lâu)."""
+    queue: asyncio.Queue[object] = asyncio.Queue()
+
+    async def pump() -> None:
+        try:
+            async for chunk in stream:
+                await queue.put(chunk)
+        except BaseException as exc:
+            await queue.put(exc)
+        finally:
+            await queue.put(_END)
+
+    task = asyncio.create_task(pump())
+    try:
+        while True:
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=interval)
+            except TimeoutError:
+                yield ": ping\n\n"
+                continue
+            if item is _END:
+                break
+            if isinstance(item, BaseException):
+                raise item
+            yield item  # type: ignore[misc]
+    finally:
+        if not task.done():
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
 
 # Tác vụ bắt buộc nhập mô tả / yêu cầu -> thông báo khi bỏ trống (422).
 TOPIC_REQUIRED = {
@@ -275,7 +314,7 @@ def run_task(
         deck_theme=deck_theme,
         **tts,
     )
-    return StreamingResponse(run_studio(req), media_type="text/event-stream", headers=SSE_HEADERS)
+    return StreamingResponse(_with_keepalive(run_studio(req)), media_type="text/event-stream", headers=SSE_HEADERS)
 
 
 def deck_theme_choice(theme: str | None, prompt: str | None) -> dict:
