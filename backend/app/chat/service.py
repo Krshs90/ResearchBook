@@ -456,6 +456,9 @@ def question_language(question: str, history: Sequence[ChatMessage]) -> str | No
     lang = detect(question)
     if lang:
         return lang
+    # Chỉ kế thừa ngôn ngữ lượt trước cho câu tiếp nối 1-2 từ ("ok", "và?").
+    if len(question.split()) > 2:
+        return None
     prev = next((m.content for m in reversed(history) if m.role == "user" and m.content.strip()), None)
     return detect(prev) if prev else None
 
