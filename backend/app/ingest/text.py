@@ -24,14 +24,29 @@ def decode_bytes(data: bytes) -> str:
         if repaired is not None:
             return repaired
 
-    from charset_normalizer import from_bytes
-
-    best = from_bytes(data).best()
-    if best is None:
+    encoding = pick_encoding(data)
+    if encoding is None:
         raise IngestError(tr(
             "Không nhận dạng được bảng mã của file. Hãy lưu lại file với bảng mã UTF-8."
         ))
-    return str(best)
+    return data.decode(encoding, errors="replace")
+
+
+def pick_encoding(data: bytes) -> str | None:
+    """Đoán bảng mã; khi cp1250 và cp1252 hoà điểm tuyệt đối thì ưu tiên cp1252 (Tây Âu)."""
+    from charset_normalizer import from_bytes
+
+    matches = list(from_bytes(data))
+    if not matches:
+        return None
+    best = matches[0]
+    if best.encoding == "cp1250":
+        for candidate in matches[1:]:
+            if (candidate.encoding == "cp1252"
+                    and candidate.chaos == best.chaos
+                    and candidate.coherence == best.coherence):
+                return "cp1252"
+    return best.encoding
 
 
 def _recover_utf8(data: bytes) -> str | None:

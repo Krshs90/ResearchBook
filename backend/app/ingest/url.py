@@ -225,8 +225,10 @@ def _looks_like_html(body: bytes) -> bool:
 
 def _decode_html(body: bytes, charset: str | None) -> str | bytes:
     if charset:
+        from .markup import canonical_encoding
+
         try:
-            return body.decode(charset, errors="replace")
+            return body.decode(canonical_encoding(charset), errors="replace")
         except LookupError:
             pass
     return body  # trafilatura tự đoán bảng mã (thẻ <meta charset>...)
