@@ -18,6 +18,78 @@ from .base import ExtractedDoc, IngestError, clean_text, has_meaningful_text
 
 _HEADING_LEVEL = re.compile(r"(\d)")
 
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_WRAPPERS = {_W + tag for tag in ("ins", "moveTo", "sdt", "sdtContent", "hyperlink", "fldSimple", "smartTag",
+                                  "customXml")}
+_NOTE_PARTS = {"footnotes": "footnote", "endnotes": "endnote"}
+_ROMAN = ((1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"), (50, "l"), (40, "xl"),
+          (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i"))
+
+
+def _iter_children(container, *tags: str):
+    wanted = {_W + tag for tag in tags}
+    for child in container:
+        if child.tag in wanted:
+            yield child
+        elif child.tag in _WRAPPERS and not _is_skipped_control(child):
+            yield from _iter_children(child, *tags)
+
+
+def _is_skipped_control(element) -> bool:
+    if element.tag != _W + "sdt":
+        return False
+    placeholder = element.find(f"{_W}sdtPr/{_W}showingPlcHdr")
+    gallery = element.find(f"{_W}sdtPr/{_W}docPartObj/{_W}docPartGallery")
+    shows_placeholder = placeholder is not None and placeholder.get(_W + "val") not in ("0", "false", "off")
+    is_table_of_contents = gallery is not None and gallery.get(_W + "val") == "Table of Contents"
+    return shows_placeholder or is_table_of_contents
+
+
+def _roman(number: int) -> str:
+    numeral = ""
+    for value, letters in _ROMAN:
+        numeral += letters * (number // value)
+        number %= value
+    return numeral
+
+
+class _Notes:
+    def __init__(self, document):
+        from docx.oxml import parse_xml
+        from lxml import etree
+
+        self.document = document
+        self.pending: list[str] = []
+        self.count = {"footnote": 0, "endnote": 0}
+        self.bodies: dict[tuple[str, str | None], object] = {}
+        for rel in document.part.rels.values():
+            kind = _NOTE_PARTS.get(rel.reltype.rsplit("/", 1)[-1])
+            if kind is None or rel.is_external:
+                continue
+            try:
+                root = parse_xml(rel.target_part.blob)
+            except etree.XMLSyntaxError:
+                continue
+            for note in root.iter(_W + kind):
+                self.bodies[kind, note.get(_W + "id")] = note
+
+    def collect(self, run) -> None:
+        for kind in self.count:
+            for reference in run.iter(f"{_W}{kind}Reference"):
+                body = self.bodies.get((kind, reference.get(_W + "id")))
+                if body is None:
+                    continue
+                self.count[kind] += 1
+                number = self.count[kind]
+                label = str(number) if kind == "footnote" else _roman(number)
+                text = " ".join(" ".join(_read_blocks(body, self.document)).split())
+                if text:
+                    self.pending.append(f"[{label}] {text}")
+
+    def take_pending(self) -> list[str]:
+        notes, self.pending = self.pending, []
+        return notes
+
 
 def _heading_level(style_name: str, style_id: str) -> int | None:
     for name in (style_name, style_id):
@@ -82,7 +154,6 @@ def _iter_runs(container, parent):
 
     r_tag = qn("w:r")
     rpr_tag = qn("w:rPr")
-    hyperlink_tag = qn("w:hyperlink")
     ruby_tag = qn("w:ruby")
     ruby_base_tag = qn("w:rubyBase")
     for child in container:
@@ -98,7 +169,7 @@ def _iter_runs(container, parent):
                         if j != i and other.tag != rpr_tag:
                             part.remove(other)
                     yield Run(part, parent)
-        elif child.tag == hyperlink_tag:
+        elif child.tag in _WRAPPERS and not _is_skipped_control(child):
             yield from _iter_runs(child, parent)
         elif child.tag == ruby_tag:
             for sub in child:
@@ -106,12 +177,14 @@ def _iter_runs(container, parent):
                     yield from _iter_runs(sub, parent)
 
 
-def _inline_markdown(paragraph, plain: bool) -> str:
+def _inline_markdown(paragraph, plain: bool, notes: _Notes | None = None) -> str:
     """Nội dung đoạn văn kèm định dạng chữ. plain=True: bỏ định dạng (vd. tiêu đề)."""
-    style = paragraph.style
+    style = None if plain else paragraph.style
     para_font = style.font if style is not None else None
     pieces: list[tuple[str, tuple[bool, bool, bool, bool]]] = []
     for run in _iter_runs(paragraph._p, paragraph):
+        if notes is not None:
+            notes.collect(run._r)
         text = run.text
         if not text:
             continue
@@ -125,12 +198,15 @@ def _inline_markdown(paragraph, plain: bool) -> str:
     return " ".join(out.split())
 
 
-def _paragraph_to_text(paragraph) -> str:
+def _paragraph_to_text(paragraph, notes: _Notes | None = None) -> str:
+    first_run = next(_iter_runs(paragraph._p, paragraph), None)
+    if first_run is None:
+        return ""
     style = paragraph.style
     name = (style.name or "") if style is not None else ""
     sid = (style.style_id or "") if style is not None else ""
     level = _heading_level(name, sid)
-    text = _inline_markdown(paragraph, plain=bool(level))
+    text = _inline_markdown(paragraph, plain=bool(level), notes=notes)
     if not text:
         return ""
     if level:
@@ -140,28 +216,70 @@ def _paragraph_to_text(paragraph) -> str:
     return text
 
 
-def _table_to_text(table) -> str:
-    lines = []
-    for row in table.rows:
+def _table_rows(tbl, document, notes: _Notes | None) -> list[list[str]]:
+    rows: list[list[str]] = []
+    text_above: dict[int, str] = {}
+    for row in _iter_children(tbl, "tr"):
+        deleted = row.find(f"{_W}trPr/{_W}del")
+        if deleted is not None:
+            continue
         cells: list[str] = []
-        prev_tc = None
-        for cell in row.cells:
-            # Ô gộp (merged) được python-docx trả về nhiều lần - chỉ lấy một.
-            if cell._tc is prev_tc:
-                continue
-            prev_tc = cell._tc
-            text = " ".join("".join(run.text for run in _iter_runs(p._p, p)) for p in cell.paragraphs)
-            cells.append(" ".join(text.split()))
+        text_by_column: dict[int, str] = {}
+        grid_before = row.find(f"{_W}trPr/{_W}gridBefore")
+        column = int(grid_before.get(_W + "val") or 0) if grid_before is not None else 0
+        for cell in _iter_children(row, "tc"):
+            if cell.vMerge == "continue" and column in text_above:
+                text = text_above[column]
+            else:
+                text = _cell_text(cell, document, notes)
+            cells.append(text)
+            text_by_column[column] = text
+            column += cell.grid_span
+        text_above = text_by_column
+        rows.append(cells)
+    return rows
+
+
+def _cell_text(tc, document, notes: _Notes | None) -> str:
+    from docx.text.paragraph import Paragraph
+
+    parts: list[str] = []
+    for child in _iter_children(tc, "p", "tbl"):
+        if child.tag == _W + "p":
+            parts.append(_inline_markdown(Paragraph(child, document), plain=True, notes=notes))
+        else:
+            inner_rows = [", ".join(text for text in row if text) for row in _table_rows(child, document, notes)]
+            parts.append("; ".join(row for row in inner_rows if row))
+    return " ".join(part for part in parts if part)
+
+
+def _table_to_text(tbl, document, notes: _Notes | None = None) -> str:
+    lines = []
+    for cells in _table_rows(tbl, document, notes):
         if any(cells):
             lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
 
 
+def _read_blocks(container, document, notes: _Notes | None = None) -> list[str]:
+    from docx.text.paragraph import Paragraph
+
+    blocks: list[str] = []
+    for child in _iter_children(container, "p", "tbl"):
+        if child.tag == _W + "p":
+            block = _paragraph_to_text(Paragraph(child, document), notes)
+        else:
+            block = _table_to_text(child, document, notes)
+        if block:
+            blocks.append(block)
+        if notes is not None:
+            blocks += notes.take_pending()
+    return blocks
+
+
 def extract_docx(path: Path) -> ExtractedDoc:
     from docx import Document
     from docx.opc.exceptions import PackageNotFoundError
-    from docx.table import Table
-    from docx.text.paragraph import Paragraph
 
     try:
         document = Document(str(path))
@@ -170,17 +288,7 @@ def extract_docx(path: Path) -> ExtractedDoc:
             "Không đọc được file Word. File có thể bị hỏng hoặc không phải định dạng .docx."
         )) from exc
 
-    blocks: list[str] = []
-    for item in document.iter_inner_content():
-        if isinstance(item, Paragraph):
-            block = _paragraph_to_text(item)
-        elif isinstance(item, Table):
-            block = _table_to_text(item)
-        else:
-            continue
-        if block:
-            blocks.append(block)
-
+    blocks = _read_blocks(document.element.body, document, _Notes(document))
     text = clean_text("\n\n".join(blocks))
     if not has_meaningful_text(text):
         raise IngestError(tr("File Word không có nội dung chữ."))

@@ -278,6 +278,139 @@ def test_docx_keeps_inline_formatting(tmp_path):
     assert "Không đậm" in text and "**" not in text.split("Không")[1]
 
 
+_W_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+
+def _read_docx(tmp_path, body: str, footnotes: str = "", endnotes: str = "") -> str:
+    from docx import Document
+    from docx.opc.packuri import PackURI
+    from docx.opc.part import Part
+    from docx.oxml import parse_xml
+
+    from app.ingest.word import extract_docx
+
+    d = Document()
+    for el in reversed(parse_xml(f"<w:body {_W_NS}>{body}</w:body>")):
+        d.element.body.insert(0, el)
+    for kind, xml in (("footnote", footnotes), ("endnote", endnotes)):
+        if not xml:
+            continue
+        part = Part(PackURI(f"/word/{kind}s.xml"),
+                    f"application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}s+xml",
+                    f"<w:{kind}s {_W_NS}>{xml}</w:{kind}s>".encode(), d.part.package)
+        d.part.relate_to(part, f"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}s")
+    path = tmp_path / "f.docx"
+    d.save(path)
+    return extract_docx(path).text
+
+
+def _r(text: str, props: str = "") -> str:
+    return f'<w:r><w:rPr>{props}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>'
+
+
+def _p(*content: str) -> str:
+    return f"<w:p>{''.join(content)}</w:p>"
+
+
+def _tbl(*rows: list[str]) -> str:
+    return "<w:tbl><w:tblPr/><w:tblGrid/>" + "".join(
+        "<w:tr>" + "".join(f"<w:tc>{cell}</w:tc>" for cell in row) + "</w:tr>" for row in rows) + "</w:tbl>"
+
+
+def test_docx_reads_tracked_changes(tmp_path):
+    text = _read_docx(tmp_path, _p(
+        _r("Giá thuê là "),
+        f'<w:ins w:id="1" w:author="A">{_r("8 triệu", "<w:b/>")}</w:ins>',
+        '<w:del w:id="2" w:author="A"><w:r><w:delText>7 triệu</w:delText></w:r></w:del>',
+        _r(" đồng mỗi tháng."),
+    ) + _p(f'<w:moveFrom w:id="3" w:author="A">{_r("Câu được chuyển.")}</w:moveFrom>', _r("Câu ở lại."))
+      + _p(f'<w:moveTo w:id="4" w:author="A">{_r("Câu được chuyển.")}</w:moveTo>'))
+    assert text == "Giá thuê là **8 triệu** đồng mỗi tháng.\n\nCâu ở lại.\n\nCâu được chuyển."
+
+
+def test_docx_reads_paragraph_that_is_all_inserted(tmp_path):
+    text = _read_docx(tmp_path, _p(f'<w:ins w:id="1" w:author="A">{_r("Bên thuê trả tiền điện và nước.")}</w:ins>')
+                      + _p(_r("Đoạn có sẵn từ trước.")))
+    assert text == "Bên thuê trả tiền điện và nước.\n\nĐoạn có sẵn từ trước."
+
+
+def test_docx_leaves_out_deleted_table_rows(tmp_path):
+    def row(text, props=""):
+        return f"<w:tr><w:trPr>{props}</w:trPr><w:tc>{_p(_r(text))}</w:tc><w:tc>{_p(_r('1 triệu'))}</w:tc></w:tr>"
+
+    text = _read_docx(tmp_path, "<w:tbl><w:tblPr/><w:tblGrid/>" + row("Phí giữ xe")
+                      + row("Phí vệ sinh", '<w:del w:id="1" w:author="A"/>') + row("Phí quản lý") + "</w:tbl>")
+    assert text == "| Phí giữ xe | 1 triệu |\n| Phí quản lý | 1 triệu |"
+
+
+def test_docx_reads_content_control_around_blocks(tmp_path):
+    def control(content):
+        return f"<w:sdt><w:sdtPr/><w:sdtContent>{content}</w:sdtContent></w:sdt>"
+
+    text = _read_docx(tmp_path, control(_p(_r("Điều 1. Thời hạn thuê.")) + _p(_r("Hợp đồng có thời hạn một năm.")))
+                      + control(_tbl([_p(_r("Tiền cọc")), _p(_r("16 triệu"))])))
+    assert text == "Điều 1. Thời hạn thuê.\n\nHợp đồng có thời hạn một năm.\n\n| Tiền cọc | 16 triệu |"
+
+
+def test_docx_reads_content_controls(tmp_path):
+    def control(content, props=""):
+        return f"<w:sdt><w:sdtPr>{props}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"
+
+    row = f"<w:tr><w:tc>{_p(_r('Tiền cọc'))}</w:tc>{control('<w:tc>' + _p(_r('16 triệu')) + '</w:tc>')}</w:tr>"
+    text = _read_docx(
+        tmp_path,
+        _p(_r("Bên thuê: "), control(_r("Nguyễn Văn An")))
+        + control(_p(_r("Hợp đồng có thời hạn một năm.")))
+        + f"<w:tbl><w:tblPr/><w:tblGrid/>{control(row)}</w:tbl>"
+        + _p(_r("Ghi chú: "), control(_r("Click or tap here to enter text."), "<w:showingPlcHdr/>"))
+        + control(_p(_r("Điều 1 ..... 3")), '<w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj>'),
+    )
+    assert text == ("Bên thuê: Nguyễn Văn An\n\nHợp đồng có thời hạn một năm.\n\n"
+                    "| Tiền cọc | 16 triệu |\n\nGhi chú:")
+
+
+def test_docx_reads_nested_tables(tmp_path):
+    inner = _tbl([_p(_r("Điện")), _p(_r("3.500đ"))], [_p(_r("Nước")), _p(_r("20.000đ"))])
+    text = _read_docx(tmp_path, _tbl(
+        [_p(_r("Khoản")), _p(_r("Giá"))],
+        [_p(_r("Phí dịch vụ")), _p(_r("Mỗi tháng:")) + inner + _p()],
+    ))
+    assert text == "| Khoản | Giá |\n| Phí dịch vụ | Mỗi tháng: Điện, 3.500đ; Nước, 20.000đ |"
+
+
+def test_docx_keeps_merged_cells(tmp_path):
+    def cell(text, props=""):
+        return f"<w:tc><w:tcPr>{props}</w:tcPr>{_p(_r(text))}</w:tc>"
+
+    rows = [
+        cell("Bảng giá năm 2026", '<w:gridSpan w:val="2"/>') + cell("Ghi chú"),
+        cell("Miền Bắc", '<w:vMerge w:val="restart"/>') + cell("Hà Nội") + cell("A"),
+        cell("", "<w:vMerge/>") + cell("Hải Phòng") + cell("B"),
+    ]
+    text = _read_docx(tmp_path, "<w:tbl><w:tblPr/><w:tblGrid/>" + "".join(f"<w:tr>{r}</w:tr>" for r in rows) + "</w:tbl>")
+    assert text == "| Bảng giá năm 2026 | Ghi chú |\n| Miền Bắc | Hà Nội | A |\n| Miền Bắc | Hải Phòng | B |"
+
+
+def test_docx_puts_notes_after_their_paragraph(tmp_path):
+    def ref(kind, number):
+        return f'<w:r><w:{kind}Reference w:id="{number}"/></w:r>'
+
+    def note(kind, number, text):
+        return f'<w:{kind} w:id="{number}">{_p(f"<w:r><w:{kind}Ref/></w:r>", _r(" " + text))}</w:{kind}>'
+
+    text = _read_docx(
+        tmp_path,
+        _p(_r("Trả tiền vào ngày 5"), ref("footnote", 2), _r(" hằng tháng."), ref("endnote", 2))
+        + _p(_r("Đoạn thứ hai."))
+        + _tbl([_p(_r("Tiền cọc"), ref("footnote", 3)), _p(_r("16 triệu"))]),
+        footnotes='<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>'
+                  + note("footnote", 2, "Tháng 12: ngày 20.") + note("footnote", 3, "Trả lại khi hết hạn."),
+        endnotes=note("endnote", 2, "Theo Luật Nhà ở."),
+    )
+    assert text == ("Trả tiền vào ngày 5 hằng tháng.\n\n[1] Tháng 12: ngày 20.\n\n[i] Theo Luật Nhà ở.\n\n"
+                    "Đoạn thứ hai.\n\n| Tiền cọc | 16 triệu |\n\n[2] Trả lại khi hết hạn.")
+
+
 def test_corrupt_docx(client, notebook):
     mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     created = upload(client, notebook["id"], ("hong.docx", b"PK\x03\x04garbage", mime)).json()["created"][0]
