@@ -212,6 +212,8 @@ def venv_python_works(py: Path | None = None, require_pip: bool | None = None) -
             timeout=15,
         )
         return r.returncode == 0
+    except subprocess.TimeoutExpired:
+        return True
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -219,7 +221,11 @@ def venv_python_works(py: Path | None = None, require_pip: bool | None = None) -
 def ensure_venv() -> None:
     """Môi trường Python riêng + thư viện LÕI (requirements.txt). Phần nặng tuỳ chọn (bộ đọc hiểu chạy trên máy) cài
     ở Cài đặt → Bộ cài (backend/app/services/addons.py)."""
-    if VENV.exists() and not venv_python_works():
+    req = BACKEND / "requirements.txt"
+    marker = VENV / ".requirements.sha256"
+    digest = sha256_of(req)
+    installed = marker.exists() and marker.read_text().strip() == digest
+    if VENV.exists() and not venv_python_works(require_pip=not UV and not installed):
         say(tr("Môi trường Python bị hỏng — đang xoá và tạo lại. "
                "Các bộ cài thêm (nếu có) sẽ cần cài lại trong Cài đặt → Bộ cài."))
         shutil.rmtree(VENV)
@@ -228,9 +234,6 @@ def ensure_venv() -> None:
             run([UV, "venv", str(VENV), "--python", sys.executable, "--quiet"], ROOT, tr("Tạo môi trường Python"), "venv")
         else:
             run([sys.executable, "-m", "venv", str(VENV)], ROOT, tr("Tạo môi trường Python (.venv)"), "venv")
-    req = BACKEND / "requirements.txt"
-    marker = VENV / ".requirements.sha256"
-    digest = sha256_of(req)
     if not marker.exists() or marker.read_text().strip() != digest:
         if UV:
             cmd = [UV, "pip", "install", "--python", str(VENV_PY), "-r", str(req)]
@@ -560,6 +563,13 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "创建 Python 环境",
         "es": "Creando el entorno de Python",
         "de": "Erstellung der Python-Umgebung",
+    },
+    "Môi trường Python bị hỏng — đang xoá và tạo lại. Các bộ cài thêm (nếu có) sẽ cần cài lại trong Cài đặt → Bộ cài.": {
+        "en": "The Python environment is broken. Deleting it and creating it again. If you had add-ons, install them again in Settings → Add-ons.",
+        "fr": "L'environnement Python est endommagé. Suppression et nouvelle création en cours. Si vous aviez des modules, réinstallez-les dans Paramètres → Modules.",
+        "zh": "Python 环境已损坏，正在删除并重新创建。如果安装过扩展组件，请在“设置 → 扩展组件”中重新安装。",
+        "es": "El entorno de Python está dañado. Se está borrando y creando de nuevo. Si tenías complementos, vuelve a instalarlos en Ajustes → Complementos.",
+        "de": "Die Python-Umgebung ist beschädigt. Sie wird gelöscht und neu erstellt. Falls du Add-ons hattest, installiere sie unter Einstellungen → Add-ons erneut.",
     },
     "Tạo môi trường Python (.venv)": {
         "en": "Creating the Python environment (.venv)",
