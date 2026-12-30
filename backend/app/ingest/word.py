@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import zipfile
+from copy import deepcopy
 from pathlib import Path
 
 from ..i18n import tr
@@ -80,12 +81,23 @@ def _iter_runs(container, parent):
     from docx.text.run import Run
 
     r_tag = qn("w:r")
+    rpr_tag = qn("w:rPr")
     hyperlink_tag = qn("w:hyperlink")
     ruby_tag = qn("w:ruby")
     ruby_base_tag = qn("w:rubyBase")
     for child in container:
-        if child.tag == r_tag:
+        if child.tag == r_tag and child.find(ruby_tag) is None:
             yield Run(child, parent)
+        elif child.tag == r_tag:
+            for i, sub in enumerate(child):
+                if sub.tag == ruby_tag:
+                    yield from _iter_runs([sub], parent)
+                elif sub.tag != rpr_tag:
+                    part = deepcopy(child)
+                    for j, other in reversed(list(enumerate(part))):
+                        if j != i and other.tag != rpr_tag:
+                            part.remove(other)
+                    yield Run(part, parent)
         elif child.tag == hyperlink_tag:
             yield from _iter_runs(child, parent)
         elif child.tag == ruby_tag:

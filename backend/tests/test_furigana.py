@@ -130,3 +130,35 @@ def test_word_extract_docx_with_ruby(tmp_path: Path):
     text = extract_docx(path).text
     assert "東京" in text
     assert "とうきょう" not in text
+
+
+def test_word_reads_ruby_inside_a_run_like_word_writes_it(tmp_path: Path):
+    docx = pytest.importorskip("docx")
+    from docx.oxml import parse_xml
+
+    from app.ingest.word import extract_docx
+
+    ruby = (
+        '<w:ruby><w:rubyPr><w:rubyAlign w:val="distributeSpace"/></w:rubyPr>'
+        "<w:rt><w:r><w:t>とうきょう</w:t></w:r></w:rt>"
+        "<w:rubyBase><w:r><w:t>東京</w:t></w:r></w:rubyBase></w:ruby>"
+    )
+
+    def run(inner: str):
+        return parse_xml(
+            f'<w:r xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">{inner}</w:r>'
+        )
+
+    doc = docx.Document()
+    doc.add_paragraph("これはテスト用の日本語の文章です。確認のために十分な長さがあります。")
+    p = doc.add_paragraph("私は")
+    p._p.append(run(ruby))
+    p.add_run("に住む")
+    doc.add_paragraph()._p.append(run(ruby))
+    doc.add_paragraph()._p.append(run(f"<w:rPr><w:b/></w:rPr><w:t>前</w:t>{ruby}<w:t>後</w:t>"))
+    doc.add_table(1, 1).cell(0, 0).paragraphs[0]._p.append(run(ruby))
+    path = tmp_path / "ruby-in-run.docx"
+    doc.save(path)
+
+    blocks = extract_docx(path).text.split("\n\n")
+    assert blocks[1:] == ["私は東京に住む", "東京", "**前**東京**後**", "| 東京 |"]
