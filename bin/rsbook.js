@@ -724,6 +724,29 @@ function requestStop(info, action = "shutdown") {
   }
 }
 
+/** Nhờ máy chủ tự tắt êm. false: phải ghi lệnh trực tiếp. */
+function requestShutdown(info) {
+  return new Promise((resolve) => {
+    try {
+      const target = new URL("/api/system/shutdown", info.url);
+      const mod = target.protocol === "https:" ? https : http;
+      const req = mod.request(
+        target,
+        { method: "POST", agent: false, headers: { Origin: info.url, "Content-Length": 0 } },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode >= 200 && res.statusCode < 300);
+        }
+      );
+      req.setTimeout(5000, () => req.destroy(new Error("timeout")));
+      req.on("error", () => resolve(false));
+      req.end();
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
 /** Nhờ máy chủ tự tắt êm để cập nhật (trang web đang mở cũng biết mà chờ). false: phải ghi lệnh trực tiếp. */
 async function requestUpdate(info) {
   try {
@@ -1114,13 +1137,13 @@ class Menu {
     setTimeout(() => killTree(this.child), 30000).unref();
   }
 
-  shutdown() {
+  async shutdown() {
     if (!this.info) return;
     const info = this.info;
     this.stop();
     this.erase();
     say(t("Đang tắt ResearchBook..."));
-    if (!requestStop(info)) killTree(this.child);
+    if (!(await requestShutdown(info)) && !requestStop(info)) killTree(this.child);
     setTimeout(() => killTree(this.child), 20000).unref();
   }
 }
@@ -1285,7 +1308,7 @@ async function stop() {
     say(t("ResearchBook không chạy."));
     return 0;
   }
-  if (!requestStop(info)) fail(t("Không gửi được lệnh tắt. Hãy tắt ở cửa sổ đang chạy ResearchBook."));
+  if (!(await requestShutdown(info)) && !requestStop(info)) fail(t("Không gửi được lệnh tắt. Hãy tắt ở cửa sổ đang chạy ResearchBook."));
   say(t("Đang tắt ResearchBook..."));
   if (await waitStopped(info)) {
     say(t("Đã tắt."));
@@ -1334,7 +1357,7 @@ async function update() {
   const info = await running();
   if (info) {
     say(t("Tắt ResearchBook đang chạy để cập nhật..."));
-    requestStop(info);
+    if (!(await requestShutdown(info))) requestStop(info);
     await waitStopped(info);
   }
   say(t("Cập nhật {from} → {to}...", { from: "v" + shortVersion(PKG.version), to: "v" + shortVersion(latest) }));
@@ -1382,7 +1405,7 @@ async function uninstall(opts) {
   const info = await running();
   if (info) {
     say(t("Tắt ResearchBook đang chạy..."));
-    requestStop(info);
+    if (!(await requestShutdown(info))) requestStop(info);
     await waitStopped(info);
   }
   cleanOutside();

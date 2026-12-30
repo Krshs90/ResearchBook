@@ -315,6 +315,60 @@ try {
     for (const kept of ["đặt tên notebook nb1 -> [đã xoá]", "đặt tên notebook nb2 -> [đã xoá]", "dòng sau vẫn còn"]) assert.ok(body.includes(kept), kept);
   });
 
+  for (const [name, status, expectControl] of [
+    ["stop gọi POST /api/system/shutdown trước, không ghi tệp lệnh khi thành công", 202, false],
+    ["stop ghi tệp lệnh dự phòng khi /api/system/shutdown lỗi", 500, true],
+  ]) {
+    const home = path.join(tmp, `stop-${status}`);
+    fs.mkdirSync(home, { recursive: true });
+    const control = path.join(home, "control.txt");
+    let gotOrigin = null;
+    let alive = true;
+    const srv = http.createServer((req, res) => {
+      if (req.url === "/api/health") {
+        res.writeHead(alive ? 200 : 503);
+        res.end("{}");
+        return;
+      }
+      if (req.method === "POST" && req.url === "/api/system/shutdown") {
+        gotOrigin = req.headers.origin;
+        if (status >= 200 && status < 300) alive = false;
+        res.writeHead(status);
+        res.end("{}");
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    const url = await new Promise((resolve) =>
+      srv.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${srv.address().port}`))
+    );
+    fs.writeFileSync(path.join(home, "run.json"), JSON.stringify({ url, control }));
+    const timer = expectControl ? setInterval(() => {
+      if (fs.existsSync(control)) alive = false;
+    }, 50) : null;
+    try {
+      const r = await new Promise((resolve) => {
+        const child = spawn(process.execPath, [CLI, "stop"], {
+          env: { ...process.env, RESEARCHBOOK_HOME: home, RSBOOK_LANG: "vi" },
+        });
+        let out = "";
+        child.stdout.on("data", (d) => (out += d));
+        child.stderr.on("data", (d) => (out += d));
+        child.on("exit", (code) => resolve({ code, out }));
+      });
+      check(name, () => {
+        assert.strictEqual(r.code, 0, r.out);
+        assert.strictEqual(gotOrigin, url);
+        assert.strictEqual(fs.existsSync(control), expectControl);
+        if (expectControl) assert.strictEqual(fs.readFileSync(control, "utf8"), "shutdown");
+      });
+    } finally {
+      if (timer) clearInterval(timer);
+      srv.close();
+    }
+  }
+
   console.log(`\n${passed} kiểm tra đạt.`);
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
