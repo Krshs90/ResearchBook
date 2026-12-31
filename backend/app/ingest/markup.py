@@ -18,12 +18,14 @@ from ..i18n import tr
 from .base import ExtractedDoc, IngestError, clean_text, has_meaningful_text
 
 _WS = re.compile(r"\s+")
+_SUP_MAP = str.maketrans("0123456789+-=()n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ")
+_SUB_MAP = str.maketrans("0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎")
 _HEADINGS = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 5, "h6": 6}
 _BLOCKS = frozenset(
     "p div section article main header footer nav aside blockquote figure figcaption address dd dt dl ul ol "
     "body html center details summary fieldset form hr pre table li caption tr td th tbody thead tfoot".split()
 )
-_ALWAYS_SKIP = frozenset("head script style noscript template svg math iframe object embed button select "
+_ALWAYS_SKIP = frozenset("head script style noscript template svg iframe object embed button select "
                          "textarea input canvas video audio map rt rp".split())
 _BOLD = frozenset({"b", "strong"})
 _ITALIC = frozenset({"i", "em", "cite", "dfn"})
@@ -153,6 +155,19 @@ class _Writer:
             return
         if name == "br":
             self.buf.append("\n")
+            return
+        if name == "math":
+            text = " ".join("".join(el.itertext()).split())
+            if text:
+                self.buf.append(text)
+            return
+        if name == "sup":
+            inner = "".join(el.itertext())
+            self.buf.append(inner.translate(_SUP_MAP) if all(c in "0123456789+-=()n" for c in inner) else f"^{inner}")
+            return
+        if name == "sub":
+            inner = "".join(el.itertext())
+            self.buf.append(inner.translate(_SUB_MAP) if all(c in "0123456789+-=()" for c in inner) else f"_{inner}")
             return
         if name == "hr":
             self.flush()
