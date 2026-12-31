@@ -129,8 +129,12 @@ def version_tuple(v: str) -> tuple[int, ...]:
     return tuple(nums + [0] * (3 - len(nums)))
 
 
+def _version_key(v: str) -> tuple[int, ...]:
+    return (*version_tuple(v), 0 if "-" in (v or "") else 1)
+
+
 def is_newer(candidate: str | None, current: str = __version__) -> bool:
-    return bool(candidate) and version_tuple(candidate) > version_tuple(current)  # type: ignore[arg-type]
+    return bool(candidate) and _version_key(candidate) > _version_key(current)  # type: ignore[arg-type]
 
 
 _latest: dict[str, Any] = {"at": None, "version": None, "checking": False}
