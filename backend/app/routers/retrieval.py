@@ -36,7 +36,7 @@ def retrieve_endpoint(
         top_k=body.top_k,
         context_window=body.context_window,
         source_ids=body.source_ids,
-        **(_local_only(db, notebook_id) if body.local_only else {}),
+        local_only=body.local_only,
     )
     labels = load_page_labels(db, {c.source_id for c in result.chunks})
     data = asdict(result)
@@ -81,7 +81,7 @@ def global_search(db: sqlite3.Connection, query: str, per_notebook: int) -> Glob
             continue
         searched += 1
         result = retrieve(db, nb["id"], query, mode="search", top_k=per_notebook,  # type: ignore[arg-type]
-                          **_local_only(db, nb["id"]))
+                          local_only=True)
         retrievers.update(result.retrievers)
         labels = load_page_labels(db, {c.source_id for c in result.chunks})
         for rank, c in enumerate(result.chunks[:per_notebook]):
@@ -106,17 +106,6 @@ def search_all(body: GlobalSearchRequest, db: sqlite3.Connection = Depends(get_d
     ]
     return GlobalSearchResponse(query=body.query, notebooks_searched=found.searched, locked_skipped=found.locked,
                                 retrievers=found.retrievers, results=results)
-
-
-def _local_only(db: sqlite3.Connection, notebook_id: str) -> dict:
-    from ..retrieval.embedding import EmbeddingRetriever
-    from ..retrieval.local_embed import LocalEmbedder
-    from ..retrieval.onnx_models import OnnxEmbedder
-    from ..retrieval.registry import default_retrievers
-
-    keep = [r for r in default_retrievers(db, notebook_id)
-            if not isinstance(r, EmbeddingRetriever) or isinstance(r.embedder, (LocalEmbedder, OnnxEmbedder))]
-    return {"retrievers": keep, "reranker": False}
 
 
 @router.get("/notebooks/{notebook_id}/index-status", response_model=IndexStatus)

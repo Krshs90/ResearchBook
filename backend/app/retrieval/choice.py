@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -229,26 +229,34 @@ def reader_for(conn: sqlite3.Connection, notebook_id: str, env: Mapping[str, str
     return nb
 
 
-def coverage(conn: sqlite3.Connection, notebook_id: str) -> tuple[int, int, dict[str, tuple[int, int]]]:
+def coverage(conn: sqlite3.Connection, notebook_id: str,
+             source_ids: Sequence[str] | None = None) -> tuple[int, int, dict[str, tuple[int, int]]]:
     """(số đoạn, tổng token, {định danh vector: (số đoạn đã đọc, số token đã đọc)}) của sổ tay."""
+    where = " WHERE c.notebook_id = ? AND s.status = 'ready'"
+    params = [notebook_id]
+    if source_ids is not None:
+        if not source_ids:
+            return 0, 0, {}
+        where += f" AND c.source_id IN ({','.join('?' for _ in source_ids)})"
+        params.extend(source_ids)
     total, tokens = conn.execute(
         "SELECT COUNT(*), COALESCE(SUM(c.token_estimate), 0) FROM chunks c JOIN sources s ON s.id = c.source_id"
-        " WHERE c.notebook_id = ? AND s.status = 'ready'", (notebook_id,)).fetchone()
+        + where, params).fetchone()
     rows = conn.execute(
         "SELECT v.model, COUNT(*), COALESCE(SUM(c.token_estimate), 0) FROM chunks c"
         " JOIN sources s ON s.id = c.source_id JOIN chunk_vectors v ON v.chunk_id = c.id"
-        " WHERE c.notebook_id = ? AND s.status = 'ready' GROUP BY v.model", (notebook_id,)).fetchall()
+        + where + " GROUP BY v.model", params).fetchall()
     return total, tokens, {r[0]: (r[1], r[2]) for r in rows}
 
 
 def for_notebook(conn: sqlite3.Connection, notebook_id: str,
-                 env: Mapping[str, str] | None = None) -> NotebookEmbedding:
+                 env: Mapping[str, str] | None = None, *, source_ids: Sequence[str] | None = None) -> NotebookEmbedding:
     """Bộ đang chọn + bộ dùng để tìm lúc này + phần đã đọc của từng bộ."""
     off = _disabled()
     nb = reader_for(conn, notebook_id, env, off)
     if settings.embedding_provider == "off":
         return nb
-    nb.total, nb.tokens, nb.covered = coverage(conn, notebook_id)
+    nb.total, nb.tokens, nb.covered = coverage(conn, notebook_id, source_ids)
     best = -1
     if nb.reader is not None and queryable(nb.reader):
         nb.searcher, best = nb.reader, nb.embedded(nb.reader)
