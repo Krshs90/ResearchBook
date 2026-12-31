@@ -298,3 +298,15 @@ def test_retry_runs_each_skipped_source_once_in_the_users_language(client, studi
     assert client.get(url).json()["skipped_sources"] == []
     client.put(url, json={"template_id": None})
     assert client.post("/api/notebooks/nope/auto-template/retry").status_code == 404
+
+
+def test_auto_template_resume_pending_queues_missing_sources(client, nb, monkeypatch):
+    from app.studio import auto
+
+    nid, sid = nb
+    seen = []
+    monkeypatch.setattr(auto, "schedule", lambda n, s: (seen.append((n, s)), True)[1])
+    client.put(f"/api/notebooks/{nid}/auto-template", json={"template_id": "builtin-takeaways"})
+    assert auto.resume_pending() >= 1
+    assert (nid, sid) in seen
+    client.put(f"/api/notebooks/{nid}/auto-template", json={"template_id": None})

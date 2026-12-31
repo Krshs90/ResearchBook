@@ -108,6 +108,30 @@ def schedule(notebook_id: str, source_id: str) -> bool:
     return True
 
 
+def resume_pending() -> int:
+    """Xếp lại lịch cho các nguồn sẵn sàng chưa có ghi chú tự động (vd. sau khi khởi động lại)."""
+    conn = connect()
+    try:
+        rows = conn.execute(
+            """SELECT s.notebook_id, s.id FROM sources s
+               JOIN notebooks n ON n.id = s.notebook_id
+               WHERE n.auto_template_id IS NOT NULL AND n.auto_template_id != ''
+                 AND s.status = 'ready'
+                 AND NOT EXISTS (
+                   SELECT 1 FROM notes nt
+                   WHERE nt.notebook_id = s.notebook_id AND nt.kind = 'custom'
+                     AND json_extract(nt.meta, '$.auto_source') = s.id
+                 )"""
+        ).fetchall()
+    finally:
+        conn.close()
+    queued = 0
+    for r in rows:
+        if schedule(r["notebook_id"], r["id"]):
+            queued += 1
+    return queued
+
+
 def _worker() -> None:
     while True:
         notebook_id, source_id, lang = _jobs.get()
@@ -193,5 +217,5 @@ async def run_one(notebook_id: str, source_id: str, registry=None) -> bool:
     return error is None
 
 
-__all__ = ["build_request", "clear_error", "forget_skipped", "last_error", "pending", "retry_skipped", "run_one",
-           "schedule", "skipped_sources"]
+__all__ = ["build_request", "clear_error", "forget_skipped", "last_error", "pending", "resume_pending",
+           "retry_skipped", "run_one", "schedule", "skipped_sources"]

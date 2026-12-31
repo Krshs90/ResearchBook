@@ -64,6 +64,12 @@ async def lifespan(app: FastAPI):
 
     cleanup.start()
     ingestion.start()
+    from .studio import auto as auto_template
+
+    try:
+        auto_template.resume_pending()
+    except Exception:  # noqa: BLE001 - không làm hỏng khởi động
+        logging.getLogger("researchbook").exception("Không tiếp tục được mẫu prompt tự động")  # i18n-ignore (log)
     # Lưu tài liệu trên đám mây của người dùng: chuyển tiếp file còn dở của lần trước (nền).
     from .cloud import sync as cloud_sync
 
