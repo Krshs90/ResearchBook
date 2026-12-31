@@ -400,6 +400,24 @@ def stopwords(lang: str | None) -> frozenset[str]:
     return _STOP_BY_LANG.get(lang or "", STOPWORDS)
 
 
+_KEEP_SPANISH_CHAT = frozenset("tb tmb xq pq porfa".split())
+
+
+def _is_meaningful_cap(orig_tokens: list[str], idx: int, all_caps_query: bool) -> bool:
+    if all_caps_query or idx >= len(orig_tokens):
+        return False
+    tok = orig_tokens[idx]
+    if not tok:
+        return False
+    # Acronyms / all-caps tokens (AI, US, TB, WHO, CAD, vitamin A)
+    if tok.isupper() and tok.isalpha() and len(tok) <= 6:
+        return True
+    # Capitalized proper nouns inside a sentence (Anh, May)
+    if idx > 0 and tok[0].isupper() and tok[1:].islower():
+        return True
+    return False
+
+
 def query_terms(text: str, lang: str | None = "auto") -> list[str]:
     """Các âm tiết / từ có nghĩa trong câu hỏi, giữ thứ tự, bỏ hư từ (nếu còn từ khác).
 
@@ -407,8 +425,19 @@ def query_terms(text: str, lang: str | None = "auto") -> list[str]:
     if lang == "auto":
         lang = query_lang(text)
     stop = stopwords(lang)
+    if lang != "es":
+        stop = stop - _KEEP_SPANISH_CHAT
+    raw_orig = re.findall(r"[A-Za-zÀ-ỹ0-9_']+", text or "")
+    letters = [ch for ch in (text or "") if ch.isalpha()]
+    all_caps = bool(letters) and all(ch.isupper() for ch in letters)
     words = [w for w in tokenize(text) if w.replace("_", "").replace("'", "")]
-    content = [w for w in words if w not in stop]
+    if len(raw_orig) == len(words):
+        content = [
+            w for i, w in enumerate(words)
+            if w not in stop or _is_meaningful_cap(raw_orig, i, all_caps)
+        ]
+    else:
+        content = [w for w in words if w not in stop]
     return content or [w for w in words if "'" not in w] or words
 
 
