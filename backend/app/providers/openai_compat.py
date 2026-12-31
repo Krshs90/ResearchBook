@@ -367,7 +367,7 @@ class OpenAICompatProvider(HTTPProvider):
     def remote_model(self, m: dict) -> dict[str, Any]:
         mid = str(m.get("id"))
         return {"model": mid, "label": m.get("name") or mid,
-                "context_window": m.get("context_window") or m.get("context_length"),
+                "context_window": m.get("context_window") or m.get("context_length") or m.get("max_model_len"),
                 "max_output_tokens": m.get("max_output_tokens") or m.get("max_completion_tokens"),
                 "supports_reasoning": None}
 

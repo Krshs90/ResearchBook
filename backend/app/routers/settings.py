@@ -357,6 +357,15 @@ async def add_custom_model(provider_id: str, body: CustomModelCreate, registry: 
         item["unchecked"] = True
     if custom_gateway:
         item.update(supports_reasoning=False, reasoning_levels=[], default_reasoning=None)
+        if body.context_window is None and provider.available:
+            try:
+                remote = await asyncio.wait_for(provider.list_remote_models(), 15)
+                match = next((m for m in remote if m.get("model") == name), None)
+                ctx = match.get("context_window") if match else None
+                if isinstance(ctx, int) and ctx > 0:
+                    item["context_window"] = ctx
+            except Exception:  # noqa: BLE001 - cổng có thể không hỗ trợ /models
+                pass
     try:
         ai_config.add_custom(item)
     except ValueError as exc:
@@ -493,36 +502,41 @@ async def _try_model(provider, model_name: str) -> tuple[bool, str]:
     return True, "".join(reply).strip()[:200]
 
 
-async def _probe(provider, test_model: str | None) -> CustomProviderTestResult:
+async def _probe(provider, test_model: str | None) -> tuple[CustomProviderTestResult, dict[str, dict]]:
     """Kiểm tra cổng: lấy danh sách model (nếu có), rồi chạy thử một model."""
     models: list[str] = []
+    remote_map: dict[str, dict] = {}
     list_error: str | None = None
     try:
         items = await asyncio.wait_for(provider.list_remote_models(), 25)
-        models = [str(m["model"]) for m in items if m.get("model")]
+        for m in items:
+            if m.get("model"):
+                mid = str(m["model"])
+                models.append(mid)
+                remote_map[mid] = m
     except _Abort as exc:
         list_error = exc.err.message
         if exc.err.code in ("auth", "permission"):
-            return CustomProviderTestResult(ok=False, message=tr("Cổng API từ chối key này: key sai, đã hết hạn hoặc "
-                                                                 "bị thu hồi. Hãy kiểm tra lại API key."))
+            return (CustomProviderTestResult(ok=False, message=tr("Cổng API từ chối key này: key sai, đã hết hạn hoặc "
+                                                                  "bị thu hồi. Hãy kiểm tra lại API key.")), remote_map)
     except Exception:  # noqa: BLE001 - cổng không có /models: vẫn thử gọi model
         list_error = tr("Cổng không cung cấp danh sách model.")
     target = (test_model or "").strip() or (models[0] if models else "")
     if not target:
-        return CustomProviderTestResult(
+        return (CustomProviderTestResult(
             ok=False, models=models,
             message=(f"{list_error} " if list_error else "")
             + tr('Hãy nhập tên một model của cổng này (vd. gpt-4o-mini, claude-sonnet-5-6) vào ô "Model để thử".'),
-        )
+        ), remote_map)
     ok, detail = await _try_model(provider, target)
     if not ok:
-        return CustomProviderTestResult(ok=False, models=models, tested_model=target,
-                                        message=tr('Gọi model "{model}" không được: {error}', model=target,
-                                                   error=detail))
+        return (CustomProviderTestResult(ok=False, models=models, tested_model=target,
+                                         message=tr('Gọi model "{model}" không được: {error}', model=target,
+                                                    error=detail)), remote_map)
     found = " " + tr("Cổng có {n} model.", n=len(models)) if models else ""
-    return CustomProviderTestResult(ok=True, models=models, tested_model=target,
-                                    message=tr('Kết nối được! Model "{model}" trả lời bình thường.', model=target)
-                                    + found)
+    return (CustomProviderTestResult(ok=True, models=models, tested_model=target,
+                                     message=tr('Kết nối được! Model "{model}" trả lời bình thường.', model=target)
+                                     + found), remote_map)
 
 
 def _temp_provider(body, registry: ModelRegistry):
@@ -556,7 +570,8 @@ _TEST_TRANSPORT: dict = {}
 @router.post("/ai/custom/test", response_model=CustomProviderTestResult)
 async def test_custom_provider(body: CustomProviderTest, registry: ModelRegistry = Depends(get_registry)):
     """Nút "Kiểm tra kết nối" trong form: thử key + URL, KHÔNG lưu gì."""
-    return await _probe(_temp_provider(body, registry), body.test_model)
+    result, _ = await _probe(_temp_provider(body, registry), body.test_model)
+    return result
 
 
 @router.post("/ai/custom", response_model=ProviderSettingsOut, status_code=201)
@@ -575,7 +590,7 @@ async def create_custom_provider(body: CustomProviderIn, registry: ModelRegistry
     pid = f"custom-{secrets.token_hex(5)}"
     probe = _temp_provider(CustomProviderTest(kind=body.kind, base_url=body.base_url, api_key=body.api_key,
                                               test_model=body.test_model), registry)
-    result = await _probe(probe, body.test_model)
+    result, remote_map = await _probe(probe, body.test_model)
     if not result.ok:
         raise HTTPException(422, result.message)
 
@@ -588,8 +603,12 @@ async def create_custom_provider(body: CustomProviderIn, registry: ModelRegistry
         raise HTTPException(409, str(exc)) from exc
     # Model vừa chạy thử được -> thêm sẵn làm model đầu tiên (đại diện).
     if result.tested_model:
-        ai_config.add_custom({"provider": pid, "model": result.tested_model, "label": result.tested_model,
-                              "supports_reasoning": False, "reasoning_levels": []})
+        first_item = {"provider": pid, "model": result.tested_model, "label": result.tested_model,
+                      "supports_reasoning": False, "reasoning_levels": []}
+        ctx = (remote_map.get(result.tested_model) or {}).get("context_window")
+        if isinstance(ctx, int) and ctx > 0:
+            first_item["context_window"] = ctx
+        ai_config.add_custom(first_item)
     return _provider_out(registry, pid)
 
 
@@ -610,7 +629,7 @@ async def update_custom_provider(provider_id: str, body: CustomProviderIn,
     test_model = body.test_model or (registry.representative(provider_id, models).model if models else None)
     probe = _temp_provider(CustomProviderTest(kind=body.kind, base_url=body.base_url, api_key=body.api_key,
                                               provider_id=provider_id, test_model=test_model), registry)
-    result = await _probe(probe, test_model)
+    result, _ = await _probe(probe, test_model)
     if not result.ok:
         raise HTTPException(422, result.message)
     if body.api_key.strip():

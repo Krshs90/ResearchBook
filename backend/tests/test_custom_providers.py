@@ -366,3 +366,41 @@ def test_base_url_allows_http_but_no_credentials(client, reg):
                "http://localhost:1234/v1", "http://[::1]:8000/v1"):
         r = client.post(url, json={"kind": "openai", "base_url": ok, "api_key": GOOD_KEY})
         assert r.status_code == 200, (ok, r.text)
+
+
+def test_custom_gateway_saves_context_window_on_all_paths(client, reg):
+    """First model on create, add by name, and import all save context_window (including vLLM max_model_len)."""
+    registry, _ = reg
+    meta_map = {
+        "gpt-4o-mini": {"id": "gpt-4o-mini", "context_length": 8192},
+        "gpt-4o": {"id": "gpt-4o", "max_model_len": 8192},
+        "deepseek-chat": {"id": "deepseek-chat", "context_window": 8192},
+    }
+
+    def rich_gateway(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/models"):
+            return httpx.Response(200, json={"object": "list", "data": list(meta_map.values())})
+        return httpx.Response(200, content=_sse([
+            {"choices": [{"delta": {"content": "OK"}, "finish_reason": "stop"}]},
+            {"choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 1}},
+            "[DONE]"]))
+
+    settings_router._TEST_TRANSPORT["value"] = httpx.MockTransport(rich_gateway)
+    r = _create(client, test_model="gpt-4o-mini")
+    assert r.status_code == 201, r.text
+    pid = r.json()["id"]
+    first = next(m for m in r.json()["models"] if m["model"] == "gpt-4o-mini")
+    assert first["context_window"] == 8192
+
+    _use_gateway(registry, pid, rich_gateway)
+    # Add by name (vLLM max_model_len)
+    r2 = client.post(f"/api/settings/ai/{pid}/custom-models", json={"model": "gpt-4o"})
+    assert r2.status_code == 201, r2.text
+    by_name = next(m for m in r2.json()["models"] if m["model"] == "gpt-4o")
+    assert by_name["context_window"] == 8192
+
+    # Import models
+    r3 = client.post(f"/api/settings/ai/{pid}/import-models", json={"models": ["deepseek-chat"]})
+    assert r3.status_code == 200, r3.text
+    imported = next(m for m in r3.json()["provider"]["models"] if m["model"] == "deepseek-chat")
+    assert imported["context_window"] == 8192
