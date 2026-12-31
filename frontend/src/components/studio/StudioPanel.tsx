@@ -229,12 +229,16 @@ export default function StudioPanel({
     const onSource = (e: Event) => {
       const detail = (e as CustomEvent<{ id: string; title: string }>).detail;
       if (!detail?.id) return;
+      if (studio.busy) {
+        toast(t("Đang chạy một tác vụ Studio khác. Hãy chờ xong hoặc dừng trước khi chạy mẫu mới."), "error");
+        return;
+      }
       setTemplateSource(detail);
       setDialog("templates");
     };
     window.addEventListener(EV_TEMPLATE_ON_SOURCE, onSource);
     return () => window.removeEventListener(EV_TEMPLATE_ON_SOURCE, onSource);
-  }, []);
+  }, [studio.busy]);
 
   const refresh = () => qc.invalidateQueries({ queryKey: keys.notes(notebookId) });
   const opened = notes.data?.find((n) => n.id === openId);
@@ -269,6 +273,10 @@ export default function StudioPanel({
         setTemplateSource(null);
       }}
       onRun={(task, label, options) => {
+        if (studio.busy) {
+          toast(t("Đang chạy một tác vụ Studio khác. Hãy chờ xong hoặc dừng trước khi chạy mẫu mới."), "error");
+          return;
+        }
         if (opened) closeNote();
         runTask(task, label, undefined, options);
       }}

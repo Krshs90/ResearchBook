@@ -1484,6 +1484,7 @@
   "one": "Ejecutando «{name}» en {n} fuente nueva…",
   "other": "Ejecutando «{name}» en {n} fuentes nuevas…"
  },
+ "Đang chạy một tác vụ Studio khác. Hãy chờ xong hoặc dừng trước khi chạy mẫu mới.": "Otra tarea de Studio sigue en marcha. Espera a que termine o detenla antes de ejecutar una plantilla.",
  "Đang cài": "Instalando",
  "Đang cập nhật…": "Actualizando…",
  "Đang dùng": "En uso",

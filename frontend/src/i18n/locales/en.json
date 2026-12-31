@@ -1478,6 +1478,7 @@
   "one": "Running “{name}” on {n} new source…",
   "other": "Running “{name}” on {n} new sources…"
  },
+ "Đang chạy một tác vụ Studio khác. Hãy chờ xong hoặc dừng trước khi chạy mẫu mới.": "Another Studio job is still running. Wait for it to finish or stop it before running a template.",
  "Đang cài": "Installing",
  "Đang cập nhật…": "Updating…",
  "Đang dùng": "In use",

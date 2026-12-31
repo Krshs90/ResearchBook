@@ -1322,6 +1322,7 @@
  "Đang chuẩn bị {n} phần nguồn…": "正在将来源分成 {n} 部分进行准备…",
  "Đang chạy bản mới (lần đầu có thể mất 1–2 phút). Trang sẽ tự tải lại.": "正在启动新版本（首次可能需要 1–2 分钟）。页面会自动刷新。",
  "Đang chạy mẫu “{name}” cho {n} nguồn mới…": "正在对 {n} 个新来源运行“{name}”…",
+ "Đang chạy một tác vụ Studio khác. Hãy chờ xong hoặc dừng trước khi chạy mẫu mới.": "另一个 Studio 任务仍在运行。请等待其完成或先停止，再运行模板。",
  "Đang cài": "正在安装",
  "Đang cập nhật…": "正在更新…",
  "Đang dùng": "使用中",

@@ -1478,6 +1478,7 @@
   "one": "„{name}“ wird für {n} neue Quelle ausgeführt…",
   "other": "„{name}“ wird für {n} neue Quellen ausgeführt…"
  },
+ "Đang chạy một tác vụ Studio khác. Hãy chờ xong hoặc dừng trước khi chạy mẫu mới.": "Ein anderer Studio-Auftrag läuft noch. Warte, bis er fertig ist, oder stoppe ihn, bevor du eine Vorlage ausführst.",
  "Đang cài": "Wird installiert",
  "Đang cập nhật…": "Wird aktualisiert…",
  "Đang dùng": "In Nutzung",
