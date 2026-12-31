@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 from test_studio import long_nb, nb, run, studio  # noqa: F401
 
 from app.db import connect, migrate
@@ -248,3 +250,51 @@ def test_auto_template_reports_budget_and_model_errors_and_retries(client, studi
     assert state["last_error"] is None
     assert state["skipped_sources"] == []
     client.put(f"/api/notebooks/{nid}/auto-template", json={"template_id": None})
+
+
+def test_retry_runs_each_skipped_source_once_in_the_users_language(client, studio, nb, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.i18n import current
+    from app.main import app as fastapi_app
+    from app.providers.registry import get_registry
+    from app.services import budget
+    from app.studio import auto
+
+    nid, sid = nb
+    registry = fastapi_app.dependency_overrides[get_registry]()
+    monkeypatch.setattr("app.providers.registry.get_registry", lambda: registry)
+    state = {"blocked": True}
+    monkeypatch.setattr(budget, "status", lambda *_: SimpleNamespace(
+        blocked_for=lambda _p: state["blocked"], message_for=lambda _p: f"limit reached ({current()})"))
+    url = f"/api/notebooks/{nid}/auto-template"
+
+    def settled():
+        deadline = time.time() + 10
+        while auto.pending(nid) and time.time() < deadline:
+            time.sleep(0.02)
+        return client.get(url).json()
+
+    client.put(url, json={"template_id": "builtin-takeaways"})
+    auto.schedule(nid, sid)
+    assert settled()["skipped_sources"] == [sid]
+    client.post(f"{url}/retry", headers={"X-RB-Lang": "en"})
+    out = settled()
+    assert out["last_error"] == "limit reached (en)" and out["skipped_sources"] == [sid]
+
+    state["blocked"] = False
+    assert client.post(f"{url}/retry").json()["skipped_sources"] == []
+    client.post(f"{url}/retry")
+    out = settled()
+    assert out["last_error"] is None and out["skipped_sources"] == []
+    auto_notes = [n for n in client.get(f"/api/notebooks/{nid}/notes").json() if n["meta"].get("auto_source") == sid]
+    assert len(auto_notes) == 1
+
+    auto._record_skip(nid, sid, "x")
+    auto._record_skip(nid, "deleted", "x")
+    assert client.get(url).json()["skipped_sources"] == [sid]
+    client.put(url, json={"template_id": None})
+    client.put(url, json={"template_id": "builtin-takeaways"})
+    assert client.get(url).json()["skipped_sources"] == []
+    client.put(url, json={"template_id": None})
+    assert client.post("/api/notebooks/nope/auto-template/retry").status_code == 404

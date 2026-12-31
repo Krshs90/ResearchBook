@@ -222,6 +222,10 @@
  "Chưa đọc · {cost}": "Sin leer · {cost}",
  "Chưa đọc được thành giọng nói: {error}": "No se pudo convertir a voz: {error}",
  "Chương 3 nói gì?": "¿Qué dice el capítulo 3?",
+ "Chạy lại cho {n} nguồn": {
+  "one": "Volver a ejecutar en {n} fuente",
+  "other": "Volver a ejecutar en {n} fuentes"
+ },
  "Chạy lệnh “{cmd}” trong cửa sổ lệnh để nối bạn với ResearchBook trên máy này, rồi hướng dẫn tôi mở lại ứng dụng.": "Ejecuta «{cmd}» en la terminal para conectarte a ResearchBook en este ordenador y luego dime cómo reiniciar la aplicación.",
  "Chạy mẫu": "Ejecutar plantilla",
  "Chạy mẫu prompt có sẵn hoặc do bạn tự viết": "Ejecuta una plantilla de prompt incluida o tuya",
@@ -688,6 +692,10 @@
  "Mô tả rõ chủ đề / phạm vi để AI hình dung và vẽ sơ đồ bám sát.": "Describe con claridad el tema o el alcance para que la IA dibuje un mapa ajustado.",
  "Mất kết nối": "Conexión perdida",
  "Mất kết nối tới ResearchBook giữa chừng.": "Se perdió la conexión con ResearchBook a mitad del proceso.",
+ "Mẫu chưa chạy được cho {n} nguồn.": {
+  "one": "La plantilla aún no se ha ejecutado en {n} fuente.",
+  "other": "La plantilla aún no se ha ejecutado en {n} fuentes."
+ },
  "Mẫu có sẵn": "Plantillas incluidas",
  "Mẫu của bạn": "Tus plantillas",
  "Mẫu prompt": "Plantillas de prompt",

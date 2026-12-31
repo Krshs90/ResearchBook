@@ -8,10 +8,11 @@ import threading
 from collections import Counter
 
 from ..db import connect
+from ..i18n import current, use
 
 log = logging.getLogger("researchbook.studio.auto")
 
-_jobs: queue.Queue[tuple[str, str]] = queue.Queue()
+_jobs: queue.Queue[tuple[str, str, str]] = queue.Queue()
 _pending: Counter[str] = Counter()
 _errors: dict[str, str] = {}
 _skipped: dict[str, list[str]] = {}
@@ -58,15 +59,16 @@ def clear_error(notebook_id: str) -> None:
 
 def retry_skipped(notebook_id: str) -> int:
     """Xếp lịch chạy lại các nguồn đã bị bỏ qua do lỗi / chạm hạn mức chi tiêu."""
-    queued = 0
-    for source_id in skipped_sources(notebook_id):
-        if schedule(notebook_id, source_id):
-            queued += 1
-        else:
-            _clear_skip(notebook_id, source_id)
-    if queued:
-        clear_error(notebook_id)
-    return queued
+    with _lock:
+        waiting = _skipped.pop(notebook_id, [])
+        if waiting:
+            _errors.pop(notebook_id, None)
+    return sum(schedule(notebook_id, source_id) for source_id in waiting)
+
+
+def forget_skipped(notebook_id: str) -> None:
+    with _lock:
+        _skipped.pop(notebook_id, None)
 
 
 def _error_of(chunk: str) -> str | None:
@@ -102,15 +104,16 @@ def schedule(notebook_id: str, source_id: str) -> bool:
         if _thread is None or not _thread.is_alive():
             _thread = threading.Thread(target=_worker, name="auto-template", daemon=True)
             _thread.start()
-    _jobs.put((notebook_id, source_id))
+    _jobs.put((notebook_id, source_id, current()))
     return True
 
 
 def _worker() -> None:
     while True:
-        notebook_id, source_id = _jobs.get()
+        notebook_id, source_id, lang = _jobs.get()
         try:
-            asyncio.run(run_one(notebook_id, source_id))
+            with use(lang):
+                asyncio.run(run_one(notebook_id, source_id))
         except Exception:  # noqa: BLE001
             log.exception("Tự chạy mẫu prompt cho nguồn %s thất bại", source_id)
         finally:
@@ -190,4 +193,5 @@ async def run_one(notebook_id: str, source_id: str, registry=None) -> bool:
     return error is None
 
 
-__all__ = ["build_request", "clear_error", "last_error", "pending", "retry_skipped", "run_one", "schedule", "skipped_sources"]
+__all__ = ["build_request", "clear_error", "forget_skipped", "last_error", "pending", "retry_skipped", "run_one",
+           "schedule", "skipped_sources"]

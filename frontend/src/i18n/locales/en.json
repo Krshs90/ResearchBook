@@ -219,6 +219,10 @@
  "Chưa đọc · {cost}": "Not read yet · {cost}",
  "Chưa đọc được thành giọng nói: {error}": "Couldn't convert to speech: {error}",
  "Chương 3 nói gì?": "What does chapter 3 say?",
+ "Chạy lại cho {n} nguồn": {
+  "one": "Run again on {n} source",
+  "other": "Run again on {n} sources"
+ },
  "Chạy lệnh “{cmd}” trong cửa sổ lệnh để nối bạn với ResearchBook trên máy này, rồi hướng dẫn tôi mở lại ứng dụng.": "Run “{cmd}” in the terminal to connect yourself to ResearchBook on this computer, then tell me how to restart the app.",
  "Chạy mẫu": "Run template",
  "Chạy mẫu prompt có sẵn hoặc do bạn tự viết": "Run a built-in prompt template or one you wrote",
@@ -685,6 +689,10 @@
  "Mô tả rõ chủ đề / phạm vi để AI hình dung và vẽ sơ đồ bám sát.": "Describe the topic/scope clearly so the AI can map it closely.",
  "Mất kết nối": "Connection lost",
  "Mất kết nối tới ResearchBook giữa chừng.": "Lost the connection to ResearchBook partway through.",
+ "Mẫu chưa chạy được cho {n} nguồn.": {
+  "one": "The template hasn't run on {n} source yet.",
+  "other": "The template hasn't run on {n} sources yet."
+ },
  "Mẫu có sẵn": "Built-in templates",
  "Mẫu của bạn": "Your templates",
  "Mẫu prompt": "Prompt templates",

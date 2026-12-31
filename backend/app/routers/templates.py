@@ -127,12 +127,14 @@ def _auto_out(db: sqlite3.Connection, notebook_id: str) -> AutoTemplateOut:
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, tr("Không tìm thấy notebook"))
     t = get_template(db, row["auto_template_id"]) if row["auto_template_id"] else None
+    ready = {r["id"] for r in db.execute(
+        "SELECT id FROM sources WHERE notebook_id = ? AND status = 'ready'", (notebook_id,))}
     return AutoTemplateOut(
         template_id=t.id if t else None,
         template_name=t.display_name() if t else None,
         running=pending(notebook_id),
         last_error=last_error(notebook_id) if t else None,
-        skipped_sources=skipped_sources(notebook_id) if t else [],
+        skipped_sources=[s for s in skipped_sources(notebook_id) if s in ready] if t else [],
     )
 
 
@@ -149,9 +151,11 @@ def set_auto_template(notebook_id: str, body: AutoTemplateIn, db: sqlite3.Connec
         raise HTTPException(status.HTTP_404_NOT_FOUND, tr("Không tìm thấy mẫu này"))
     with db:
         db.execute("UPDATE notebooks SET auto_template_id = ? WHERE id = ?", (body.template_id, notebook_id))
-    from ..studio.auto import clear_error
+    from ..studio.auto import clear_error, forget_skipped
 
     clear_error(notebook_id)
+    if not body.template_id:
+        forget_skipped(notebook_id)
     return _auto_out(db, notebook_id)
 
 

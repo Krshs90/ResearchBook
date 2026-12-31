@@ -990,6 +990,7 @@ export interface AutoTemplate {
   template_name: string | null;
   running: number;
   last_error: string | null;
+  skipped_sources: string[];
 }
 
 /** Ngôn ngữ kết quả Studio (vi / en / fr / zh / es / de). */
