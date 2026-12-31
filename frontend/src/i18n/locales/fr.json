@@ -222,6 +222,10 @@
  "Chưa đọc · {cost}": "Pas encore lu · {cost}",
  "Chưa đọc được thành giọng nói: {error}": "Impossible de générer la voix : {error}",
  "Chương 3 nói gì?": "Que dit le chapitre 3 ?",
+ "Chạy lại cho {n} nguồn": {
+  "one": "Relancer sur {n} source",
+  "other": "Relancer sur {n} sources"
+ },
  "Chạy lệnh “{cmd}” trong cửa sổ lệnh để nối bạn với ResearchBook trên máy này, rồi hướng dẫn tôi mở lại ứng dụng.": "Lancez « {cmd} » dans le terminal pour vous connecter à ResearchBook sur cet ordinateur, puis expliquez-moi comment redémarrer l'application.",
  "Chạy mẫu": "Lancer le modèle",
  "Chạy mẫu prompt có sẵn hoặc do bạn tự viết": "Lancer un modèle de prompt intégré ou le vôtre",
@@ -689,6 +693,10 @@
  "Mô tả rõ chủ đề / phạm vi để AI hình dung và vẽ sơ đồ bám sát.": "Décrivez clairement le sujet / la portée pour que l'IA en fasse une carte fidèle.",
  "Mất kết nối": "Connexion perdue",
  "Mất kết nối tới ResearchBook giữa chừng.": "La connexion à ResearchBook a été interrompue en cours de route.",
+ "Mẫu chưa chạy được cho {n} nguồn.": {
+  "one": "Le modèle n'a pas encore été exécuté sur {n} source.",
+  "other": "Le modèle n'a pas encore été exécuté sur {n} sources."
+ },
  "Mẫu có sẵn": "Modèles intégrés",
  "Mẫu của bạn": "Vos modèles",
  "Mẫu prompt": "Modèles de prompt",

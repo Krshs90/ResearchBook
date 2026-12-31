@@ -8,12 +8,14 @@ import threading
 from collections import Counter
 
 from ..db import connect
+from ..i18n import current, use
 
 log = logging.getLogger("researchbook.studio.auto")
 
-_jobs: queue.Queue[tuple[str, str]] = queue.Queue()
+_jobs: queue.Queue[tuple[str, str, str]] = queue.Queue()
 _pending: Counter[str] = Counter()
 _errors: dict[str, str] = {}
+_skipped: dict[str, list[str]] = {}
 _lock = threading.Lock()
 _thread: threading.Thread | None = None
 
@@ -28,9 +30,45 @@ def last_error(notebook_id: str) -> str | None:
         return _errors.get(notebook_id)
 
 
+def skipped_sources(notebook_id: str) -> list[str]:
+    with _lock:
+        return list(_skipped.get(notebook_id, ()))
+
+
+def _record_skip(notebook_id: str, source_id: str, message: str) -> None:
+    with _lock:
+        _errors[notebook_id] = message
+        items = _skipped.setdefault(notebook_id, [])
+        if source_id not in items:
+            items.append(source_id)
+
+
+def _clear_skip(notebook_id: str, source_id: str) -> None:
+    with _lock:
+        items = _skipped.get(notebook_id)
+        if items and source_id in items:
+            items.remove(source_id)
+            if not items:
+                _skipped.pop(notebook_id, None)
+
+
 def clear_error(notebook_id: str) -> None:
     with _lock:
         _errors.pop(notebook_id, None)
+
+
+def retry_skipped(notebook_id: str) -> int:
+    """Xếp lịch chạy lại các nguồn đã bị bỏ qua do lỗi / chạm hạn mức chi tiêu."""
+    with _lock:
+        waiting = _skipped.pop(notebook_id, [])
+        if waiting:
+            _errors.pop(notebook_id, None)
+    return sum(schedule(notebook_id, source_id) for source_id in waiting)
+
+
+def forget_skipped(notebook_id: str) -> None:
+    with _lock:
+        _skipped.pop(notebook_id, None)
 
 
 def _error_of(chunk: str) -> str | None:
@@ -66,15 +104,16 @@ def schedule(notebook_id: str, source_id: str) -> bool:
         if _thread is None or not _thread.is_alive():
             _thread = threading.Thread(target=_worker, name="auto-template", daemon=True)
             _thread.start()
-    _jobs.put((notebook_id, source_id))
+    _jobs.put((notebook_id, source_id, current()))
     return True
 
 
 def _worker() -> None:
     while True:
-        notebook_id, source_id = _jobs.get()
+        notebook_id, source_id, lang = _jobs.get()
         try:
-            asyncio.run(run_one(notebook_id, source_id))
+            with use(lang):
+                asyncio.run(run_one(notebook_id, source_id))
         except Exception:  # noqa: BLE001
             log.exception("Tự chạy mẫu prompt cho nguồn %s thất bại", source_id)
         finally:
@@ -104,9 +143,12 @@ def build_request(conn, registry, notebook_id: str, source_id: str):
         return None
     try:
         info, provider = studio_model(registry, None, nb["studio_model"])
-    except ModelError:
+    except ModelError as exc:
+        _record_skip(notebook_id, source_id, exc.message)
         return None
-    if budget.status(conn).blocked_for(info.provider):
+    st = budget.status(conn)
+    if st.blocked_for(info.provider):
+        _record_skip(notebook_id, source_id, st.message_for(info.provider))
         return None
     lang, setting, _ = output_lang(conn, notebook_id)
     with use_lang(lang):
@@ -142,12 +184,14 @@ async def run_one(notebook_id: str, source_id: str, registry=None) -> bool:
     error = None
     async for chunk in run_studio(req):
         error = _error_of(chunk) or error
-    with _lock:
-        if error:
-            _errors[notebook_id] = error
-        else:
+    if error:
+        _record_skip(notebook_id, source_id, error)
+    else:
+        _clear_skip(notebook_id, source_id)
+        with _lock:
             _errors.pop(notebook_id, None)
     return error is None
 
 
-__all__ = ["build_request", "clear_error", "last_error", "pending", "run_one", "schedule"]
+__all__ = ["build_request", "clear_error", "forget_skipped", "last_error", "pending", "retry_skipped", "run_one",
+           "schedule", "skipped_sources"]

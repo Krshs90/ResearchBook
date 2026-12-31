@@ -219,6 +219,10 @@
  "Chưa đọc · {cost}": "Noch nicht gelesen · {cost}",
  "Chưa đọc được thành giọng nói: {error}": "Umwandlung in Sprache fehlgeschlagen: {error}",
  "Chương 3 nói gì?": "Worum geht es in Kapitel 3?",
+ "Chạy lại cho {n} nguồn": {
+  "one": "Für {n} Quelle erneut ausführen",
+  "other": "Für {n} Quellen erneut ausführen"
+ },
  "Chạy lệnh “{cmd}” trong cửa sổ lệnh để nối bạn với ResearchBook trên máy này, rồi hướng dẫn tôi mở lại ứng dụng.": "Führe „{cmd}“ im Terminal aus, um dich mit ResearchBook auf diesem Computer zu verbinden, und sag mir dann, wie ich die App neu starte.",
  "Chạy mẫu": "Vorlage ausführen",
  "Chạy mẫu prompt có sẵn hoặc do bạn tự viết": "Eine integrierte oder eigene Prompt-Vorlage ausführen",
@@ -686,6 +690,10 @@
  "Mô tả rõ chủ đề / phạm vi để AI hình dung và vẽ sơ đồ bám sát.": "Beschreibe Thema und Umfang klar, damit die KI die Mindmap genau darauf abstimmen kann.",
  "Mất kết nối": "Verbindung unterbrochen",
  "Mất kết nối tới ResearchBook giữa chừng.": "Die Verbindung zu ResearchBook ist zwischendurch abgebrochen.",
+ "Mẫu chưa chạy được cho {n} nguồn.": {
+  "one": "Die Vorlage lief für {n} Quelle noch nicht.",
+  "other": "Die Vorlage lief für {n} Quellen noch nicht."
+ },
  "Mẫu có sẵn": "Integrierte Vorlagen",
  "Mẫu của bạn": "Deine Vorlagen",
  "Mẫu prompt": "Prompt-Vorlagen",

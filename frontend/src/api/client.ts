@@ -472,6 +472,8 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ template_id: templateId }),
     }),
+  retryAutoTemplate: (notebookId: string) =>
+    request<AutoTemplate>(`/notebooks/${encodeURIComponent(notebookId)}/auto-template/retry`, { method: "POST" }),
   createPromptTemplate: (body: PromptTemplateInput) =>
     request<PromptTemplate>("/prompt-templates", { method: "POST", body: JSON.stringify(body) }),
   updatePromptTemplate: (id: string, body: PromptTemplateInput) =>

@@ -199,7 +199,26 @@ export default function StudioPanel({
     refetchInterval: (q) => (q.state.data?.template_id && (processing || q.state.data.running > 0) ? 3000 : false),
   });
   const autoRunning = auto.data?.running ?? 0;
+  const autoSkipped = auto.data?.skipped_sources.length ?? 0;
+  const [retryingAuto, setRetryingAuto] = useState(false);
   const wasRunning = useRef(0);
+  const wasProcessing = useRef(false);
+
+  const retryAuto = async () => {
+    setRetryingAuto(true);
+    try {
+      qc.setQueryData(keys.autoTemplate(notebookId), await api.retryAutoTemplate(notebookId));
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setRetryingAuto(false);
+    }
+  };
+
+  useEffect(() => {
+    if (wasProcessing.current && !processing) void qc.invalidateQueries({ queryKey: keys.autoTemplate(notebookId) });
+    wasProcessing.current = processing;
+  }, [processing, notebookId, qc]);
 
   useEffect(() => {
     if (wasRunning.current > autoRunning) void qc.invalidateQueries({ queryKey: keys.notes(notebookId) });
@@ -360,10 +379,24 @@ export default function StudioPanel({
                 </span>
               </p>
             )}
-            {auto.data?.template_name && autoRunning === 0 && auto.data.last_error && (
+            {auto.data?.template_name && autoRunning === 0 && (auto.data.last_error || autoSkipped > 0) && (
               <p className="col-span-2 flex items-start gap-1.5 px-1 text-[11px] leading-snug text-warn" role="alert">
                 <TriangleAlert className="mt-px size-3 shrink-0" aria-hidden />
-                <span>{t("Lần tự chạy gần nhất chưa được: {error}", { error: auto.data.last_error })}</span>
+                <span>
+                  {auto.data.last_error
+                    ? t("Lần tự chạy gần nhất chưa được: {error}", { error: auto.data.last_error })
+                    : t("Mẫu chưa chạy được cho {n} nguồn.", { n: autoSkipped })}
+                  {autoSkipped > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void retryAuto()}
+                      disabled={retryingAuto}
+                      className="ml-1 cursor-pointer font-medium underline underline-offset-2 hover:text-fg disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {t("Chạy lại cho {n} nguồn", { n: autoSkipped })}
+                    </button>
+                  )}
+                </span>
               </p>
             )}
           </div>
