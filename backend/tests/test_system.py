@@ -48,23 +48,6 @@ def test_status_reports_version_and_no_update(client, ctl):
     assert len(body["instance"]) == 12 and body["busy"] is None
 
 
-def test_docker_mode_marks_update_unchecked(client, monkeypatch):
-    monkeypatch.delenv(system.CONTROL_ENV, raising=False)
-    monkeypatch.setenv(system.MODE_ENV, "docker")
-    monkeypatch.setattr(system, "_STARTED_STAMP", system.backend_stamp() - 1)
-    system._reset_for_tests()
-    try:
-        body = client.get("/api/system?fresh=true").json()
-        assert body["mode"] == "docker"
-        assert body["update_checked"] is False
-        assert body["update_available"] is False
-        assert body["reasons"] == []
-    finally:
-        system._reset_for_tests()
-    dockerfile = (system.ROOT_DIR / "Dockerfile").read_text(encoding="utf-8")
-    assert "RESEARCHBOOK_MODE=docker" in dockerfile
-
-
 def test_update_detected_when_backend_code_is_newer(client, ctl, monkeypatch):
     monkeypatch.setattr(system, "_STARTED_STAMP", system.backend_stamp() - 1)
     body = client.get("/api/system?fresh=true").json()
@@ -263,6 +246,27 @@ def test_npm_mode_reports_newer_version_and_updates(client, npm_ctl):
     assert r.status_code == 202 and r.json()["action"] == "update"
     assert control.read_text(encoding="utf-8") == "update"  # launcher thoát mã 76, rsbook cài bản mới
     assert _wait(lambda: stopped == [True])
+
+
+def test_docker_mode_reports_newer_image(client, npm_ctl, monkeypatch):
+    _, latest, calls = npm_ctl
+    monkeypatch.delenv(system.CONTROL_ENV, raising=False)
+    monkeypatch.setenv(system.MODE_ENV, "docker")
+    monkeypatch.setattr(system, "_STARTED_STAMP", system.backend_stamp() - 1)
+    body = client.get("/api/system?fresh=true").json()
+    assert body["mode"] == body["update_kind"] == "docker" and calls
+    assert body["update_checked"] is False and body["update_available"] is False and body["reasons"] == []
+
+    latest["version"] = __version__
+    body = client.get("/api/system?fresh=true").json()
+    assert body["update_checked"] is True and body["update_available"] is False
+
+    latest["version"] = "99.1.0"
+    body = client.get("/api/system?fresh=true").json()
+    assert body["update_available"] is True and body["reasons"] == ["Có bản 99.1 mới"]
+    assert body["can_restart"] is False
+    assert client.post("/api/system/update").status_code == 409
+    assert "RESEARCHBOOK_MODE=docker" in (system.ROOT_DIR / "Dockerfile").read_text(encoding="utf-8")
 
 
 def test_npm_check_is_cached_and_runs_in_background(npm_ctl, monkeypatch):

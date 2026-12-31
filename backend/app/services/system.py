@@ -42,6 +42,7 @@ FRONTEND_DIR = ROOT_DIR / "frontend"
 CONTROL_ENV = "RESEARCHBOOK_CONTROL"
 MODE_ENV = "RESEARCHBOOK_MODE"
 ACTIONS = ("shutdown", "restart", "update")
+REGISTRY_MODES = ("npm", "docker")
 NPM_PACKAGE = "researchbook"
 REGISTRY = "https://registry.npmjs.org"   # đổi được bằng RESEARCHBOOK_REGISTRY (máy dùng registry riêng)
 CHECK_SECONDS = 6 * 3600                  # hỏi npm có bản mới chừng này giây một lần
@@ -156,9 +157,9 @@ def _fetch_latest() -> None:
 
 
 def latest_version(fresh: bool = False) -> str | None:
-    """Phiên bản mới nhất trên npm (chỉ bản cài bằng npm). fresh: hỏi ngay (người dùng vừa rê chuột / bấm cập
+    """Phiên bản mới nhất trên npm (bản cài bằng npm và bản Docker - hai bản phát hành cùng lúc). fresh: hỏi ngay (người dùng vừa rê chuột / bấm cập
     nhật); còn lại hỏi nền khi đã quá CHECK_SECONDS."""
-    if mode() != "npm":
+    if mode() not in REGISTRY_MODES:
         return None
     with _lock:
         due = _latest["at"] is None or time.monotonic() - _latest["at"] > CHECK_SECONDS
@@ -175,9 +176,7 @@ def latest_version(fresh: bool = False) -> str | None:
 
 def update_reasons(fresh: bool = False) -> list[tuple[str, dict[str, str]]]:
     """[(câu tiếng Việt gốc, biến)]: được lưu đệm chung cho mọi người xem nên dịch lúc trả về (status())."""
-    if mode() == "docker":
-        return []
-    if mode() == "npm":
+    if mode() in REGISTRY_MODES:
         latest = latest_version(fresh)
         if not is_newer(latest):
             return []
@@ -199,7 +198,7 @@ def status(fresh: bool = False) -> dict[str, Any]:
     now = time.monotonic()
     if fresh or _cache["value"] is None or now - _cache["at"] > CACHE_SECONDS:
         reasons = update_reasons(fresh)
-        latest = _latest["version"] if mode() == "npm" else None
+        latest = _latest["version"] if mode() in REGISTRY_MODES else None
         _cache["value"] = {"update_available": bool(reasons), "reasons": reasons,
                            "latest_version": _short(latest) if latest else None}
         _cache["at"] = now
@@ -211,8 +210,8 @@ def status(fresh: bool = False) -> dict[str, Any]:
         "managed": managed(),
         "can_restart": managed(),
         "busy": _requested["action"],
-        "update_kind": "npm" if mode() == "npm" else "restart",
-        "update_checked": mode() != "docker",
+        "update_kind": mode() if mode() in REGISTRY_MODES else "restart",
+        "update_checked": mode() not in REGISTRY_MODES or _latest["version"] is not None,
         **_cache["value"],
         "reasons": [tr(text, **args) for text, args in _cache["value"]["reasons"]],
     }

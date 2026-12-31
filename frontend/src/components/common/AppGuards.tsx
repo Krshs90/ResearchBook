@@ -213,7 +213,7 @@ export function ConnectionBanner() {
 /** Máy chủ có bản mới: cập nhật ngay trên thẻ (trừ trang chính - ở đó đã có nút cập nhật góc dưới trái). */
 function UpdateNotice() {
   const { pathname } = useLocation();
-  const { canClick, busy, update } = useUpdateApp();
+  const { data, canClick, busy, update, hint } = useUpdateApp();
   const [hidden, setHidden] = useState(false);
   if (hidden || pathname === "/") return null;
   return (
@@ -224,7 +224,7 @@ function UpdateNotice() {
       hint={
         canClick || busy
           ? t("Có bản ResearchBook mới (thêm tính năng, sửa lỗi). Bấm Cập nhật ngay, chỉ mất vài giây.")
-          : t("Có bản ResearchBook mới. Tắt rồi mở lại ResearchBook để dùng bản mới.")
+          : hint
       }
       onClose={() => setHidden(true)}
       action={
@@ -235,7 +235,7 @@ function UpdateNotice() {
         ) : null
       }
     >
-      {canClick || busy ? null : t("mở lại để dùng")}
+      {canClick || busy ? null : data?.update_kind === "docker" ? "docker compose pull" : t("mở lại để dùng")}
     </Notice>
   );
 }

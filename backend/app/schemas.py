@@ -142,10 +142,10 @@ class SystemStatus(BaseModel):
     can_restart: bool
     busy: str | None = None         # đang tắt / khởi động lại
     update_available: bool
-    update_checked: bool = True     # false khi không kiểm tra được bản mới (vd. docker)
+    update_checked: bool = True     # false khi chưa kiểm tra được bản mới (vd. mất mạng)
     reasons: list[str]
-    update_kind: str = "restart"    # restart: chạy lại mã đã có trên máy | npm: tải bản mới từ npm
-    latest_version: str | None = None  # bản mới nhất trên npm (bản cài bằng npm)
+    update_kind: str = "restart"    # restart: chạy lại mã đã có trên máy | npm: tải bản mới từ npm | docker: tải image mới
+    latest_version: str | None = None  # bản mới nhất trên npm (bản cài bằng npm, bản Docker)
 
 
 class AddonStatus(BaseModel):

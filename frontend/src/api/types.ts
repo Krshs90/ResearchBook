@@ -67,11 +67,11 @@ export interface SystemStatus {
   can_restart: boolean;
   busy: "shutdown" | "restart" | "update" | null;
   update_available: boolean;
-  /** false khi không kiểm tra được bản mới (vd. chạy trong Docker). */
+  /** false khi chưa kiểm tra được bản mới (vd. mất mạng). */
   update_checked?: boolean;
   reasons: string[];
   /** restart: chạy lại mã đã có trên máy; npm: tải bản mới từ npm rồi chạy lại. */
-  update_kind: "restart" | "npm";
+  update_kind: "restart" | "npm" | "docker";
   /** Bản mới nhất trên npm (bản cài bằng lệnh rsbook). */
   latest_version: string | null;
 }
