@@ -44,7 +44,8 @@ class Run:
         return self.bold, self.italic, self.code, self.url, self.underline, self.strike
 
 
-_FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+_FENCE = re.compile(r"^(\s{0,3})(`{3,}|~{3,})")
+_LIST_FENCE = re.compile(r"^(\s+)(`{3,}|~{3,})")
 _HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 _HR = re.compile(r"^\s{0,3}([-*_])(?:\s*\1){2,}\s*$")
 _BULLET = re.compile(r"^(\s*)[-*+•]\s+(.*)$")
@@ -58,8 +59,11 @@ def _indent(prefix: str) -> int:
 
 
 def _strip_indent(line: str, cols: int) -> str:
-    expanded = line.expandtabs(4)
-    return expanded[cols:] if expanded[:cols].isspace() else line.lstrip()
+    cut = width = 0
+    while width < cols and line[cut:cut + 1] in (" ", "\t"):
+        width += 4 - width % 4 if line[cut] == "\t" else 1
+        cut += 1
+    return line[cut:]
 
 
 def _cells(line: str) -> list[str]:
@@ -87,27 +91,19 @@ def parse_blocks(md: str) -> list[Block]:
     while i < len(lines):
         line = lines[i]
         stripped = line.strip()
-        fence = _FENCE.match(line) or (
-            re.match(r"^(\s+)(`{3,}|~{3,})", line)
-            if in_list and not para and blocks and blocks[-1].kind in ("bullet", "number")
-            else None
-        )
+        fence = _FENCE.match(line) or (_LIST_FENCE.match(line) if in_list and not para else None)
         if fence:
             flush()
-            if fence.re is _FENCE:
-                mark = fence.group(1)
-                strip_cols = 0
-            else:
-                strip_cols = _indent(fence.group(1))
-                mark = fence.group(2)
+            cols = _indent(fence.group(1))
+            mark = fence.group(2)
             body: list[str] = []
             i += 1
             while i < len(lines) and not lines[i].strip().startswith(mark):
-                body.append(_strip_indent(lines[i], strip_cols) if strip_cols else lines[i])
+                body.append(_strip_indent(lines[i], cols))
                 i += 1
             blocks.append(Block("code", "\n".join(body)))
             i += 1
-            in_list = False
+            in_list = in_list and cols > 0
             continue
         if not stripped:
             flush()
@@ -200,8 +196,17 @@ _INLINE = re.compile(
 )
 
 
+_ESCAPED_OR_CODE = re.compile(r"\\(?P<char>[\\`*_{}\[\]()#+\-.!|>~])|(?P<tick>`+)(?P<code>.+?)(?P=tick)")
+
+
 def _escape(text: str) -> str:
-    return re.sub(r"\\([\\`*_{}\[\]()#+\-.!|>~])", lambda m: _ESCAPES[m.group(1)], text)
+    def protect(m: re.Match) -> str:
+        if m.group("char"):
+            return _ESCAPES[m.group("char")]
+        code = "".join(_ESCAPES.get(ch, ch) for ch in m.group("code"))
+        return m.group("tick") + code + m.group("tick")
+
+    return _ESCAPED_OR_CODE.sub(protect, text)
 
 
 def _restore(text: str) -> str:
@@ -259,25 +264,12 @@ def _runs(text: str, st: _Style) -> list[Run]:
     return out
 
 
-_CODE_SPAN = re.compile(r"(`+)(.+?)\1")
-
-
 def inline_runs(text: str) -> list[Run]:
     """Chữ trong một dòng -> các đoạn chữ có định dạng (đậm / nghiêng / gạch chân / gạch ngang / mã / link)."""
-    safe = xml_safe(text)
-    parts: list[Run] = []
-    pos = 0
-    for m in _CODE_SPAN.finditer(safe):
-        if m.start() > pos:
-            parts.extend(_runs(_escape(safe[pos:m.start()]), _Style()))
-        parts.append(Run(m.group(2), code=True))
-        pos = m.end()
-    if pos < len(safe):
-        parts.extend(_runs(_escape(safe[pos:]), _Style()))
+    runs = _runs(_escape(xml_safe(text)), _Style())
     merged: list[Run] = []
-    for r in parts:
-        if not r.code:
-            r.text = _restore(r.text)
+    for r in runs:
+        r.text = _restore(r.text)
         if not r.text:
             continue
         prev = merged[-1] if merged else None

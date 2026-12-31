@@ -173,6 +173,21 @@ def take_citations(text: str, valid: set[int]) -> tuple[str, list[int]]:
     return " ".join(_CITE.sub(repl, text).split()), found
 
 
+def _marker_num(marker: str) -> int:
+    return int(marker[:-1])
+
+
+def _renumber(items: list[Item]) -> None:
+    last: dict[int, int] = {}
+    for it in items:
+        for level in [k for k in last if k > it.level or (k == it.level and not it.marker)]:
+            del last[level]
+        if it.marker:
+            num = max(_marker_num(it.marker), last.get(it.level, -1) + 1)
+            it.marker = f"{num}{it.marker[-1]}"
+            last[it.level] = num
+
+
 def parse_deck(md: str, valid: set[int], fallback_title: str = "") -> Deck:
     title: str | None = None
     slides: list[Slide] = []
@@ -239,6 +254,8 @@ def parse_deck(md: str, valid: set[int], fallback_title: str = "") -> Deck:
         slides = [Slide(deck_title, loose)]
     if not slides:
         raise DeckError("empty deck")
+    for slide in slides:
+        _renumber(slide.items)
     return Deck(title=deck_title, slides=slides, cover_notes=cover_notes)
 
 
@@ -629,12 +646,7 @@ def _finish(c: _Canvas, ctx: _Ctx, split: bool = False) -> str:
     return _sld(c)
 
 
-def _marker_num(marker: str, default: int) -> int:
-    m = re.match(r"(\d+)", marker or "")
-    return int(m.group(1)) if m else default
-
-
-def _bullet_ppr(item: Item, size: float, ctx: _Ctx, start_at: int | None = None) -> str:
+def _bullet_ppr(item: Item, size: float, ctx: _Ctx, start_at: int = 1) -> str:
     th = ctx.th
     space = size * 0.5
     if item.bullet:
@@ -649,7 +661,7 @@ def _bullet_ppr(item: Item, size: float, ctx: _Ctx, start_at: int | None = None)
         return _ppr("l", space, 108, extra, mar, -BULLET_INDENT_PT * 12700, min(item.level, 8))
     if item.marker:
         mar = int((BULLET_INDENT_PT + LEVEL_INDENT_PT * item.level) * 12700)
-        start = f' startAt="{start_at}"' if start_at and start_at != 1 else ""
+        start = f' startAt="{start_at}"' if start_at != 1 else ""
         extra = (f'<a:buClr>{_clr(th.accent)}</a:buClr><a:buSzPct val="100000"/><a:buFont typeface="{th.body_font}"/>'
                  f'<a:buAutoNum type="arabicPeriod"{start}/>')
         return _ppr("l", space, 108, extra, mar, -BULLET_INDENT_PT * 12700, min(item.level, 8))
@@ -659,24 +671,21 @@ def _bullet_ppr(item: Item, size: float, ctx: _Ctx, start_at: int | None = None)
 def _items_xml(items: list[Item], size: float, ctx: _Ctx) -> str:
     th = ctx.th
     paras = []
-    expected_num: dict[int, int] = {}
+    lists: dict[int, tuple[int, int]] = {}
     for it in items:
         sz = size * (0.9 if it.level else 1.0)
         color = th.title if it.bold else th.text
         font = th.title_font if it.bold else th.body_font
         runs = _runs_xml(inline_runs(it.text), ctx.lg, sz, color, font=font, bold=it.bold, strong=th.title)
-        start_at: int | None = None
+        for level in [k for k in lists if k > it.level or (k == it.level and not it.marker)]:
+            del lists[level]
+        start_at = 1
         if it.marker:
-            num = _marker_num(it.marker, 1)
-            prev = expected_num.get(it.level)
-            if prev is None or num != prev:
+            num = _marker_num(it.marker)
+            start_at, expected = lists.get(it.level, (num, num))
+            if num != expected:
                 start_at = num
-            expected_num[it.level] = num + 1
-            for lv in [k for k in expected_num if k > it.level]:
-                del expected_num[lv]
-        else:
-            for lv in [k for k in expected_num if k >= it.level]:
-                del expected_num[lv]
+            lists[it.level] = (start_at, num + 1)
         paras.append(_p(runs, ctx.lg, sz, color, font, _bullet_ppr(it, size, ctx, start_at=start_at)))
     return "".join(paras)
 
@@ -797,10 +806,7 @@ def _stats_slide(slide: Slide, ctx: _Ctx) -> str | None:
 def _steps_slide(slide: Slide, ctx: _Ctx) -> str | None:
     th = ctx.th
     groups = step_groups(slide.items)
-    step_nums = [
-        _marker_num(it.marker, idx + 1)
-        for idx, it in enumerate(i for i in slide.items if i.level == 0 and i.marker)
-    ]
+    step_nums = [_marker_num(i.marker) for i in slide.items if i.level == 0 and i.marker]
     n = len(groups)
     parts = []
     for text, extra in groups:

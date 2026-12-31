@@ -34,8 +34,8 @@ export interface Deck {
   slides: Slide[];
 }
 
-const DECK_TITLE = /^#\s+(.+?)\s*#*\s*$/;
-const SLIDE_TITLE = /^##\s+(.+?)\s*#*\s*$/;
+const DECK_TITLE = /^#\s+(.+?)(?:\s+#+)?\s*$/;
+const SLIDE_TITLE = /^##\s+(.+?)(?:\s+#+)?\s*$/;
 const NOTE = /^\s{0,3}>\s?(.*)$/;
 const TOP_BULLET = /^\s{0,1}(?:[-*+•]|\d+[.)])\s+(.*)$/;
 const RULE = /^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/;
@@ -121,7 +121,7 @@ export type SlideLayout = "section" | "cards" | "stats" | "steps" | "statement" 
 
 const ITEM_BULLET = /^(\s*)[-*+•]\s+(.*)$/;
 const ITEM_NUMBER = /^(\s*)(\d{1,3}[.)])\s+(.*)$/;
-const ITEM_HEAD = /^\s{0,3}#{3,6}\s+(.*?)\s*#*\s*$/;
+const ITEM_HEAD = /^\s{0,3}#{3,6}\s+(.*?)(?:\s+#+)?\s*$/;
 const CITES = /\s*\[\s*\d{1,3}(?:\s*(?:[,;]|[-–])\s*\d{1,3})*\s*\](?!\()/g;
 const LEAD = /^\s*\*\*([^*\n]{1,90}?)\*\*\s*(?:[:：—–-]\s*)?(.*)$/;
 
@@ -136,6 +136,19 @@ export function stripCites(text: string): [string, number[]] {
     return "";
   });
   return [clean.replace(/\s+/g, " ").trim(), nums];
+}
+
+export const markerNumber = (item: SlideItem) => parseInt(item.marker, 10);
+
+function renumber(items: SlideItem[]): void {
+  const last: number[] = [];
+  for (const it of items) {
+    last.length = Math.min(last.length, it.level + (it.marker ? 1 : 0));
+    if (!it.marker) continue;
+    const num = Math.max(markerNumber(it), (last[it.level] ?? -1) + 1);
+    it.marker = `${num}${it.marker.slice(-1)}`;
+    last[it.level] = num;
+  }
 }
 
 /** Nội dung slide (body của parsePresentation) -> các dòng, theo cùng quy tắc với backend pptx_export.parse_deck. */
@@ -172,6 +185,7 @@ export function slideItems(body: string): { items: SlideItem[]; cited: number[] 
     stack = [];
     push(line.trim(), { level: 0, bullet: false, head: false, marker: "" });
   }
+  renumber(items);
   return { items, cited };
 }
 
