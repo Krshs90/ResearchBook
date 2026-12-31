@@ -8,9 +8,10 @@ Mọi provider (gemini, openai, anthropic, và provider giả trong test) đều
 reasoning_level ("off" | "low" | "medium" | "high") được map_reasoning() đổi sang tham số
 riêng của hãng (providers/reasoning.py). Model không hỗ trợ suy luận: bỏ qua, không lỗi.
 
-StreamEvent có 4 loại:
+StreamEvent có 5 loại:
     "thinking" - một đoạn suy luận (nếu model trả về bản tóm tắt suy luận)
     "token"    - một đoạn chữ của câu trả lời
+    "rethink"  - mọi "token" đã phát trước đó thật ra là suy luận (text = toàn bộ phần đó); câu trả lời bắt đầu lại
     "usage"    - số token vào/ra (thường ở cuối)
     "error"    - lỗi, kèm thông báo tiếng Việt; luồng kết thúc ngay sau event này
 
@@ -104,7 +105,7 @@ class Usage:
 
 @dataclass
 class StreamEvent:
-    type: Literal["thinking", "token", "usage", "error"]
+    type: Literal["thinking", "token", "rethink", "usage", "error"]
     text: str = ""
     usage: Usage | None = None
     error: ProviderError | None = None
@@ -117,6 +118,10 @@ class StreamEvent:
     @staticmethod
     def thinking(text: str) -> StreamEvent:
         return StreamEvent("thinking", text=text)
+
+    @staticmethod
+    def rethink(text: str) -> StreamEvent:
+        return StreamEvent("rethink", text=text)
 
     @staticmethod
     def make_usage(usage: Usage, finish_reason: str | None = None) -> StreamEvent:

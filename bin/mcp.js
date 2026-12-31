@@ -605,6 +605,9 @@ async function collectAnswer(ctx, events) {
     else if (ev.event === "token") {
       out.answer += d.text || "";
       every(() => ctx.progress(`Đã viết ${out.answer.length} ký tự...`));
+    } else if (ev.event === "rethink") {
+      out.answer = "";
+      ctx.progress("Đang suy luận...");
     } else if (ev.event === "citations") out.citations = d.citations || [];
     else if (ev.event === "suggestions") out.suggestions = d.questions || [];
     else if (ev.event === "usage") out.usage = d;

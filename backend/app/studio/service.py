@@ -199,6 +199,8 @@ async def _call(req: StudioRequest, messages: list[ChatMessage], usage: _Usage, 
                 out.append(ev.text)
                 if on_token:
                     await on_token(ev.text)
+            elif ev.type == "rethink":
+                out.clear()
             elif ev.type == "usage":
                 usage.add(ev)
             elif ev.type == "error" and ev.error:

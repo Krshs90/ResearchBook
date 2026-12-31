@@ -816,6 +816,7 @@ export type ChatEvent =
       context: ContextEstimate | null;
     }
   | { type: "thinking"; text: string }
+  | { type: "rethink"; text: string }
   | { type: "token"; text: string }
   | { type: "citations"; citations: Citation[]; invalid: number[] }
   | { type: "suggestions"; questions: string[] }
@@ -901,6 +902,7 @@ export type AskEvent =
   | { type: "plan"; queries: string[] }
   | { type: "sources"; notebooks_searched: number; locked_skipped: number; sources: AskCitation[] }
   | { type: "thinking"; text: string }
+  | { type: "rethink"; text: string }
   | { type: "token"; text: string }
   | { type: "citations"; citations: AskCitation[]; invalid: number[] }
   | { type: "usage"; input_tokens?: number; output_tokens?: number; cost_usd?: number }

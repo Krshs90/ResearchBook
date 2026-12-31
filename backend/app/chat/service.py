@@ -370,6 +370,11 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             elif event.type == "thinking":
                 thinking.append(event.text)
                 yield sse("thinking", {"text": event.text})
+            elif event.type == "rethink":
+                answer.clear()
+                splitter = FollowupSplitter()
+                thinking.append(event.text)
+                yield sse("rethink", {"text": event.text})
             elif event.type == "usage" and event.usage:
                 usage = event.usage.as_dict()
                 # Học tỉ lệ token thật / ước tính của hãng này (ước tính chi phí lần sau sát hơn).

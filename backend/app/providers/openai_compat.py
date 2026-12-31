@@ -141,6 +141,85 @@ def _content(m: ChatMessage, images: bool) -> Any:
     return parts
 
 
+_THINK_OPEN = "<think>"
+_THINK_CLOSE = "</think>"
+
+
+def _partial_tag(text: str, *tags: str) -> int:
+    for n in range(min(len(text), max(map(len, tags)) - 1), 0, -1):
+        if any(len(tag) > n and tag.startswith(text[-n:]) for tag in tags):
+            return n
+    return 0
+
+
+class _ThinkTagSplitter:
+    """Tách khối <think>...</think> ở đầu luồng (hoặc thẻ đóng </think> lẻ) thành sự kiện thinking."""
+
+    def __init__(self) -> None:
+        self._state = "start"   # start | thinking | open | gap | answer
+        self._buf = ""
+        self._shown: list[str] = []
+
+    def feed(self, text: str) -> list[StreamEvent]:
+        if self._state == "answer":
+            return [StreamEvent.token(text)] if text else []
+        out: list[StreamEvent] = []
+        self._buf += text
+        if self._state == "start":
+            lead = self._buf.lstrip()
+            if len(lead) < len(_THINK_OPEN) and _THINK_OPEN.startswith(lead):
+                return out
+            if lead.startswith(_THINK_OPEN):
+                self._state, self._buf = "thinking", lead[len(_THINK_OPEN):]
+            else:
+                self._state = "open"
+        if self._state == "thinking":
+            before, closed, rest = self._buf.partition(_THINK_CLOSE)
+            if closed:
+                self._state, self._buf = "gap", rest
+            else:
+                before, self._buf = self._hold_back(_THINK_CLOSE)
+            if before:
+                out.append(StreamEvent.thinking(before))
+        elif self._state == "open":
+            out += self._open()
+        if self._state == "gap":
+            self._buf = self._buf.lstrip()
+            if self._buf:
+                out.append(StreamEvent.token(self._buf))
+                self._state, self._buf = "answer", ""
+        return out
+
+    def _open(self) -> list[StreamEvent]:
+        start, end = self._buf.find(_THINK_OPEN), self._buf.find(_THINK_CLOSE)
+        if end >= 0 and (start < 0 or end < start):
+            before = self._buf[:end]
+            seen = "".join(self._shown) + before
+            if not seen.endswith("`"):
+                self._state, self._buf = "gap", self._buf[end + len(_THINK_CLOSE):]
+                if self._shown:
+                    return [StreamEvent.rethink(seen)]
+                return [StreamEvent.thinking(before)] if before.strip() else []
+        if start >= 0 or end >= 0:
+            text, self._state, self._buf = self._buf, "answer", ""
+        else:
+            text, self._buf = self._hold_back(_THINK_OPEN, _THINK_CLOSE)
+        if not text:
+            return []
+        self._shown.append(text)
+        return [StreamEvent.token(text)]
+
+    def _hold_back(self, *tags: str) -> tuple[str, str]:
+        cut = len(self._buf) - _partial_tag(self._buf, *tags)
+        return self._buf[:cut], self._buf[cut:]
+
+    def flush(self) -> list[StreamEvent]:
+        text, self._buf = self._buf, ""
+        if not text:
+            return []
+        return [StreamEvent.thinking(text) if self._state == "thinking" else StreamEvent.token(text)]
+
+
 class OpenAICompatProvider(HTTPProvider):
     """Phần chung; mỗi hãng là một lớp con nhỏ bên dưới."""
 
@@ -178,6 +257,7 @@ class OpenAICompatProvider(HTTPProvider):
         usage = Usage()
         finish: str | None = None
         done = False
+        think = _ThinkTagSplitter()
         async for ev in events:
             if ev.data.strip() == "[DONE]":
                 done = True
@@ -198,13 +278,16 @@ class OpenAICompatProvider(HTTPProvider):
                         break
                 text = delta.get("content")
                 if isinstance(text, str) and text:
-                    yield StreamEvent.token(text)
+                    for event in think.feed(text):
+                        yield event
                 finish = choice.get("finish_reason") or finish
                 if isinstance(choice.get("usage"), dict):
                     self.merge_usage(usage, choice["usage"])
             u = data.get("usage") or (data.get("x_groq") or {}).get("usage")
             if isinstance(u, dict):
                 self.merge_usage(usage, u)
+        for event in think.flush():
+            yield event
         if not done and finish is None:
             raise self.abort("interrupted", model, detail="luồng kết thúc khi chưa có [DONE]")  # i18n-ignore
         if finish == "content_filter":

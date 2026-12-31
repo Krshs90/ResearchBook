@@ -132,6 +132,8 @@ async def _generate(provider, model, attachment: Attachment, prompt: str, totals
         async for ev in stream:
             if ev.type == "token":
                 out.append(ev.text)
+            elif ev.type == "rethink":
+                out.clear()
             elif ev.type == "usage" and ev.usage:
                 for k, v in ev.usage.as_dict().items():
                     if isinstance(v, (int, float)):
