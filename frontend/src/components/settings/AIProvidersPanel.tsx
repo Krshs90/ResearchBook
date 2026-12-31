@@ -1058,6 +1058,7 @@ function CustomModelSection({ p, maxCustom }: { p: ProviderSettings; maxCustom: 
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [label, setLabel] = useState("");
+  const [size, setSize] = useState("");
   const [preset, setPreset] = useState("auto");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1072,10 +1073,16 @@ function CustomModelSection({ p, maxCustom }: { p: ProviderSettings; maxCustom: 
     setError(null);
     try {
       const levels = isCustom ? [] : (LEVEL_PRESETS.find((x) => x.key === preset)?.levels ?? null);
-      apply(await api.addCustomModel(p.id, { model: name.trim(), label: label.trim() || null, reasoning_levels: levels }));
+      apply(await api.addCustomModel(p.id, {
+        model: name.trim(),
+        label: label.trim() || null,
+        reasoning_levels: levels,
+        context_window: isCustom && size ? Number(size) : null,
+      }));
       toast(t("Đã thêm \"{name}\" vào các model hiện trong notebook", { name: name.trim() }));
       setName("");
       setLabel("");
+      setSize("");
       setPreset("auto");
       setOpen(false);
     } catch (err) {
@@ -1147,6 +1154,22 @@ function CustomModelSection({ p, maxCustom }: { p: ProviderSettings; maxCustom: 
             className="h-9 w-full rounded-lg border border-line-strong/80 bg-raised px-3 text-[13px] text-fg outline-none placeholder:text-fg-3 focus:border-accent focus:ring-3 focus:ring-accent-soft"
           />
         </Field>
+        {isCustom && (
+          <Field label={t("Kích thước context (token, tuỳ chọn)")} htmlFor={`cx-${p.id}`}>
+            <input
+              id={`cx-${p.id}`}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={20_000_000}
+              step={1}
+              value={size}
+              onChange={(e) => setSize(e.target.value)}
+              placeholder={t("Để trống = lấy từ cổng")}
+              className="h-9 w-full rounded-lg border border-line-strong/80 bg-raised px-3 text-[13px] text-fg outline-none placeholder:text-fg-3 focus:border-accent focus:ring-3 focus:ring-accent-soft"
+            />
+          </Field>
+        )}
       </div>
       {!isCustom && p.available && <RemotePicker provider={p} onPick={(name) => setName(name)} />}
       {!isCustom && (
