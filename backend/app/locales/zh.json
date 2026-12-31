@@ -532,7 +532,7 @@
  "Nội dung gửi đi (~{input} token) cùng phần trả lời (tối đa {output} token) gần chạm giới hạn {window} token của {model}.": "发送的内容（约 {input} token）加上回答（最多 {output} token）接近 {model} 的 {window} token 上限。",
  "Nội dung gửi đi (~{input} token) cùng phần trả lời (tối đa {output} token) vượt quá giới hạn {window} token của {model}.": "发送的内容（约 {input} token）加上回答（最多 {output} token）超过了 {model} 的 {window} token 上限。",
  "Nội dung gửi đi lớn hơn giới hạn token mỗi phút của gói {provider} bạn đang dùng (gói miễn phí thường rất thấp). Hãy tắt bớt nguồn, chuyển sang chế độ \"chỉ đoạn liên quan\", hoặc chọn model của hãng khác.": "发送的内容超过了你所用 {provider} 套餐的每分钟 token 上限（免费套餐通常很低）。请关闭部分来源、切换到“仅相关段落”模式，或选择其他服务商的模型。",
- "Nội dung gửi đi vượt quá giới hạn của model \"{model}\". Hãy tắt bớt nguồn hoặc chọn model có context lớn hơn.": "发送的内容超出了模型“{model}”的上限。请关闭部分来源，或选择上下文更大的模型。",
+ "Nội dung gửi đi vượt quá giới hạn của model \"{model}\". Hãy tắt bớt nguồn, bắt đầu cuộc trò chuyện mới, hoặc chọn model có context lớn hơn.": "发送的内容超出了模型“{model}”的上限。请关闭部分来源、开启新对话，或选择上下文更大的模型。",
  "Nội dung văn bản không được để trống": "文本内容不能为空",
  "Nội dung, trích dẫn, số trang vẫn giữ nguyên, \"Xử lý lại\" vẫn dùng được. Bản sao lưu sau này sẽ không kèm file PDF / Word gốc.": "内容、引用和页码都会保留，“重新处理”仍可使用。之后的备份将不再包含原始 PDF / Word 文件。",
  "PDF không có lớp chữ (bản scan/ảnh chụp) nên cần AI đọc chữ, nhưng chưa có model nào đọc được PDF. Hãy thêm API key của Gemini, Claude hoặc OpenAI ở Cài đặt → AI & API key rồi bấm \"Xử lý lại\".": "此 PDF 没有文字层（扫描件或照片），需要 AI 识别文字，但目前没有能读取 PDF 的模型。请在“设置 → AI 与 API 密钥”中添加 Gemini、Claude 或 OpenAI 的 API 密钥，然后点击“重新处理”。",

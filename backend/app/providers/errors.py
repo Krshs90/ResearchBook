@@ -81,8 +81,8 @@ MESSAGES: dict[str, str] = {
         "này. Hãy chọn model khác trong Cài đặt → AI & API key."
     ),
     "context_too_long": N_(
-        "Nội dung gửi đi vượt quá giới hạn của model \"{model}\". Hãy tắt bớt nguồn hoặc chọn "
-        "model có context lớn hơn."
+        "Nội dung gửi đi vượt quá giới hạn của model \"{model}\". Hãy tắt bớt nguồn, bắt đầu cuộc "
+        "trò chuyện mới, hoặc chọn model có context lớn hơn."
     ),
     "refused": N_(
         "Model từ chối trả lời yêu cầu này (bộ lọc an toàn của {provider}). Hãy diễn đạt lại "
