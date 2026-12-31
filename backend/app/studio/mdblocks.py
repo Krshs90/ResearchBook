@@ -44,8 +44,9 @@ class Run:
         return self.bold, self.italic, self.code, self.url, self.underline, self.strike
 
 
-_FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
-_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+_FENCE = re.compile(r"^(\s{0,3})(`{3,}|~{3,})")
+_LIST_FENCE = re.compile(r"^(\s+)(`{3,}|~{3,})")
+_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 _HR = re.compile(r"^\s{0,3}([-*_])(?:\s*\1){2,}\s*$")
 _BULLET = re.compile(r"^(\s*)[-*+•]\s+(.*)$")
 _NUMBER = re.compile(r"^(\s*)(\d{1,4}[.)])\s+(.*)$")
@@ -55,6 +56,14 @@ _TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$")
 
 def _indent(prefix: str) -> int:
     return len(prefix.replace("\t", "    "))
+
+
+def _strip_indent(line: str, cols: int) -> str:
+    cut = width = 0
+    while width < cols and line[cut:cut + 1] in (" ", "\t"):
+        width += 4 - width % 4 if line[cut] == "\t" else 1
+        cut += 1
+    return line[cut:]
 
 
 def _cells(line: str) -> list[str]:
@@ -82,18 +91,19 @@ def parse_blocks(md: str) -> list[Block]:
     while i < len(lines):
         line = lines[i]
         stripped = line.strip()
-        fence = _FENCE.match(line)
+        fence = _FENCE.match(line) or (_LIST_FENCE.match(line) if in_list and not para else None)
         if fence:
             flush()
-            mark = fence.group(1)
+            cols = _indent(fence.group(1))
+            mark = fence.group(2)
             body: list[str] = []
             i += 1
             while i < len(lines) and not lines[i].strip().startswith(mark):
-                body.append(lines[i])
+                body.append(_strip_indent(lines[i], cols))
                 i += 1
             blocks.append(Block("code", "\n".join(body)))
             i += 1
-            in_list = False
+            in_list = in_list and cols > 0
             continue
         if not stripped:
             flush()
@@ -186,8 +196,17 @@ _INLINE = re.compile(
 )
 
 
+_ESCAPED_OR_CODE = re.compile(r"\\(?P<char>[\\`*_{}\[\]()#+\-.!|>~])|(?P<tick>`+)(?P<code>.+?)(?P=tick)")
+
+
 def _escape(text: str) -> str:
-    return re.sub(r"\\([\\`*_{}\[\]()#+\-.!|>~])", lambda m: _ESCAPES[m.group(1)], text)
+    def protect(m: re.Match) -> str:
+        if m.group("char"):
+            return _ESCAPES[m.group("char")]
+        code = "".join(_ESCAPES.get(ch, ch) for ch in m.group("code"))
+        return m.group("tick") + code + m.group("tick")
+
+    return _ESCAPED_OR_CODE.sub(protect, text)
 
 
 def _restore(text: str) -> str:

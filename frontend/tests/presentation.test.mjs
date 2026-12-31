@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test tests/presentation.test.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cardGroups, deckLayouts, parsePresentation, slideCounter, slideItems, slideLayout, splitLead, statParts, stepGroups, stripCites } from "../src/components/studio/presentation.ts";
+import { cardGroups, deckLayouts, markerNumber, parsePresentation, slideCounter, slideItems, slideLayout, splitLead, statParts, stepGroups, stripCites } from "../src/components/studio/presentation.ts";
 
 const DECK = [
   "# Lạm phát và hộ gia đình",
@@ -134,4 +134,12 @@ test("fallbacks to bullets and citation stripping", () => {
   assert.deepEqual(stripCites("Ý [1, 3-4] tiếp [2]."), ["Ý tiếp.", [1, 3, 4, 2]]);
   assert.deepEqual(items("- a\n    - b\n1) c").map((i) => [i.text, i.level, i.bullet, i.marker]),
     [["a", 0, true, ""], ["b", 1, true, ""], ["c", 0, false, "1)"]]);
+});
+
+test("headings keep C# and numbered lists keep their numbers, like the .pptx", () => {
+  const deck = parsePresentation("# F#\n## So sánh C và C#\n5. Năm\n6. Sáu\n## Lười ##\n1. a\n1. b\n  - con\n1. c\n\nchữ\n\n1. d");
+  assert.equal(deck.title, "F#");
+  assert.deepEqual(deck.slides.map((s) => s.title), ["So sánh C và C#", "Lười"]);
+  assert.deepEqual(slideItems(deck.slides[0].body).items.map(markerNumber), [5, 6]);
+  assert.deepEqual(slideItems(deck.slides[1].body).items.map((i) => i.marker), ["1.", "2.", "", "3.", "", "1."]);
 });

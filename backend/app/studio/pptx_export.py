@@ -143,7 +143,7 @@ class Deck:
 
 _CITE = re.compile(r"\s*\[(\s*\d{1,3}(?:\s*(?:[,;]|[-–])\s*\d{1,3})*\s*)\](?!\()")
 _PART = re.compile(r"(\d{1,3})\s*[-–]\s*(\d{1,3})|(\d{1,3})")
-_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 _BULLET = re.compile(r"^(\s*)[-*+•]\s+(.*)$")
 _NUMBER = re.compile(r"^(\s*)(\d{1,3}[.)])\s+(.*)$")
 _QUOTE = re.compile(r"^\s{0,3}>\s?(.*)$")
@@ -171,6 +171,21 @@ def take_citations(text: str, valid: set[int]) -> tuple[str, list[int]]:
 
     # Cụm [n] bị bỏ cùng khoảng trắng ngay trước nó: "ý [1]." -> "ý."; khoảng trắng kiểu Pháp ("texte :") giữ nguyên.
     return " ".join(_CITE.sub(repl, text).split()), found
+
+
+def _marker_num(marker: str) -> int:
+    return int(marker[:-1])
+
+
+def _renumber(items: list[Item]) -> None:
+    last: dict[int, int] = {}
+    for it in items:
+        for level in [k for k in last if k > it.level or (k == it.level and not it.marker)]:
+            del last[level]
+        if it.marker:
+            num = max(_marker_num(it.marker), last.get(it.level, -1) + 1)
+            it.marker = f"{num}{it.marker[-1]}"
+            last[it.level] = num
 
 
 def parse_deck(md: str, valid: set[int], fallback_title: str = "") -> Deck:
@@ -239,6 +254,8 @@ def parse_deck(md: str, valid: set[int], fallback_title: str = "") -> Deck:
         slides = [Slide(deck_title, loose)]
     if not slides:
         raise DeckError("empty deck")
+    for slide in slides:
+        _renumber(slide.items)
     return Deck(title=deck_title, slides=slides, cover_notes=cover_notes)
 
 
@@ -629,7 +646,7 @@ def _finish(c: _Canvas, ctx: _Ctx, split: bool = False) -> str:
     return _sld(c)
 
 
-def _bullet_ppr(item: Item, size: float, ctx: _Ctx) -> str:
+def _bullet_ppr(item: Item, size: float, ctx: _Ctx, start_at: int = 1) -> str:
     th = ctx.th
     space = size * 0.5
     if item.bullet:
@@ -644,8 +661,9 @@ def _bullet_ppr(item: Item, size: float, ctx: _Ctx) -> str:
         return _ppr("l", space, 108, extra, mar, -BULLET_INDENT_PT * 12700, min(item.level, 8))
     if item.marker:
         mar = int((BULLET_INDENT_PT + LEVEL_INDENT_PT * item.level) * 12700)
+        start = f' startAt="{start_at}"' if start_at != 1 else ""
         extra = (f'<a:buClr>{_clr(th.accent)}</a:buClr><a:buSzPct val="100000"/><a:buFont typeface="{th.body_font}"/>'
-                 '<a:buAutoNum type="arabicPeriod"/>')
+                 f'<a:buAutoNum type="arabicPeriod"{start}/>')
         return _ppr("l", space, 108, extra, mar, -BULLET_INDENT_PT * 12700, min(item.level, 8))
     return _ppr("l", space, 108, "<a:buNone/>", int(LEVEL_INDENT_PT * item.level * 12700), 0)
 
@@ -653,12 +671,22 @@ def _bullet_ppr(item: Item, size: float, ctx: _Ctx) -> str:
 def _items_xml(items: list[Item], size: float, ctx: _Ctx) -> str:
     th = ctx.th
     paras = []
+    lists: dict[int, tuple[int, int]] = {}
     for it in items:
         sz = size * (0.9 if it.level else 1.0)
         color = th.title if it.bold else th.text
         font = th.title_font if it.bold else th.body_font
         runs = _runs_xml(inline_runs(it.text), ctx.lg, sz, color, font=font, bold=it.bold, strong=th.title)
-        paras.append(_p(runs, ctx.lg, sz, color, font, _bullet_ppr(it, size, ctx)))
+        for level in [k for k in lists if k > it.level or (k == it.level and not it.marker)]:
+            del lists[level]
+        start_at = 1
+        if it.marker:
+            num = _marker_num(it.marker)
+            start_at, expected = lists.get(it.level, (num, num))
+            if num != expected:
+                start_at = num
+            lists[it.level] = (start_at, num + 1)
+        paras.append(_p(runs, ctx.lg, sz, color, font, _bullet_ppr(it, size, ctx, start_at=start_at)))
     return "".join(paras)
 
 
@@ -778,6 +806,7 @@ def _stats_slide(slide: Slide, ctx: _Ctx) -> str | None:
 def _steps_slide(slide: Slide, ctx: _Ctx) -> str | None:
     th = ctx.th
     groups = step_groups(slide.items)
+    step_nums = [_marker_num(i.marker) for i in slide.items if i.level == 0 and i.marker]
     n = len(groups)
     parts = []
     for text, extra in groups:
@@ -805,8 +834,8 @@ def _steps_slide(slide: Slide, ctx: _Ctx) -> str | None:
             cx = MX + k * cw + cw / 2
             c.rect((cx - d / 2, cy, d, d), circle_fill, geom="ellipse", name="Step Dot")
             c.text((cx - d / 2, cy, d, d),
-                   _p(_runs_xml([Run(str(k + 1))], ctx.lg, 18, circle_text, font=th.title_font, bold=True), ctx.lg,
-                      18, circle_text, th.title_font, _ppr("ctr")), anchor="ctr", name="Step Number")
+                   _p(_runs_xml([Run(str(step_nums[k]))], ctx.lg, 18, circle_text, font=th.title_font, bold=True),
+                      ctx.lg, 18, circle_text, th.title_font, _ppr("ctr")), anchor="ctr", name="Step Number")
             ty = cy + d + 0.3
             c.text((cx - inner / 2, ty, inner, title_h + 0.05),
                    _md_p(lead, ctx, title_size, th.title, font=th.title_font, bold=th.title_bold, align="ctr",
@@ -832,8 +861,8 @@ def _steps_slide(slide: Slide, ctx: _Ctx) -> str | None:
         y = BODY_TOP + k * row_h
         c.rect((MX, y + (row_h - d) / 2, d, d), circle_fill, geom="ellipse", name="Step Dot")
         c.text((MX, y + (row_h - d) / 2, d, d),
-               _p(_runs_xml([Run(str(k + 1))], ctx.lg, 15, circle_text, font=th.title_font, bold=True), ctx.lg, 15,
-                  circle_text, th.title_font, _ppr("ctr")), anchor="ctr", name="Step Number")
+               _p(_runs_xml([Run(str(step_nums[k]))], ctx.lg, 15, circle_text, font=th.title_font, bold=True), ctx.lg,
+                  15, circle_text, th.title_font, _ppr("ctr")), anchor="ctr", name="Step Number")
         c.text((MX + d + 0.35, y, text_w, row_h), _md_p(line, ctx, size, th.text, strong=th.title, spacing=105),
                anchor="ctr", name="Step Text")
         if k < n - 1:

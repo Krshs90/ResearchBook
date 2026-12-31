@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { DeckTheme } from "../../api/types";
 import { coverBackground, css, cssFont, sectionBackground } from "./deckTheme";
-import { cardGroups, splitLead, statParts, stepGroups, type SlideItem, type SlideLayout } from "./presentation";
+import { cardGroups, markerNumber, splitLead, statParts, stepGroups, type SlideItem, type SlideLayout } from "./presentation";
 
 /**
  * Vẽ một slide 16:9 theo giao diện (theme) - cùng bố cục, màu, phông, vị trí với tệp .pptx do
@@ -292,13 +292,11 @@ function bulletChar(th: DeckTheme, level: number): string {
 function Bullets({ th, items, box, size }: { th: DeckTheme; items: SlideItem[]; box: Box; size: number }) {
   const bf = cssFont(th.body_font);
   const tf = cssFont(th.title_font, th.title_bold);
-  let num = 0;
   return (
     <Text box={box} size={size} color={th.text} font={bf} lh={1.18} anchor={box[0] > 4 ? "center" : "top"}>
       {items.map((it, i) => {
-        num = it.marker ? num + 1 : 0;
         const indent = (it.level * 27 + (it.bullet || it.marker ? 27 : 0)) / 72;
-        const glyph = it.bullet ? bulletChar(th, it.level) : it.marker ? `${num}.` : "";
+        const glyph = it.bullet ? bulletChar(th, it.level) : it.marker ? `${markerNumber(it)}.` : "";
         return (
           <div
             key={i}
@@ -435,6 +433,7 @@ function Steps({ th, items }: { th: DeckTheme; items: SlideItem[] }) {
     const desc = [lead ? rest : "", ...extra.map((e) => e.text)].filter(Boolean).join(" ");
     return [lead ?? text, desc] as const;
   });
+  const nums = items.filter((i) => i.level === 0 && i.marker).map(markerNumber);
   const n = parts.length;
   const tf = cssFont(th.title_font, th.title_bold);
   const bf = cssFont(th.body_font);
@@ -455,7 +454,7 @@ function Steps({ th, items }: { th: DeckTheme; items: SlideItem[] }) {
               <Shape box={[cx - d / 2, cy, d, d]} ellipse fill={css(th.accent)} />
               <Text box={[cx - d / 2, cy, d, d]} size={18} color={th.on_accent} font={{ ...tf, fontWeight: 700 }} align="center"
                 anchor="center" lh={1}>
-                {k + 1}
+                {nums[k]}
               </Text>
               <Text box={[cx - (cw - 0.4) / 2, cy + d + 0.3, cw - 0.4, 3]} size={titleSize} color={th.title} font={tf} align="center"
                 lh={1.08}>
@@ -485,7 +484,7 @@ function Steps({ th, items }: { th: DeckTheme; items: SlideItem[] }) {
             <Shape box={[MX, y + (rowH - d) / 2, d, d]} ellipse fill={css(th.accent)} />
             <Text box={[MX, y + (rowH - d) / 2, d, d]} size={15} color={th.on_accent} font={{ ...tf, fontWeight: 700 }} align="center"
               anchor="center" lh={1}>
-              {k + 1}
+              {nums[k]}
             </Text>
             <Text box={[MX + d + 0.35, y, CW - d - 0.35, rowH]} size={size} color={th.text} font={bf} anchor="center" lh={1.18}>
               <Inline md={desc ? `**${lead}** — ${desc}` : `**${lead}**`} strong={`#${th.title}`} />
