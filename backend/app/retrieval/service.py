@@ -42,7 +42,7 @@ from . import focus as focus_mod
 from . import rerank as rerank_mod
 from .base import Hit, RetrievalMode, RetrievalResult, RetrievedChunk, Retriever, Scope
 from .fusion import fuse
-from .registry import default_retrievers
+from .registry import default_retrievers, local_retrievers
 
 
 _fmt = fmt_num  # số có dấu tách hàng nghìn theo ngôn ngữ
@@ -456,6 +456,7 @@ def retrieve(
     focus_tokens: int | None = None,
     reranker: rerank_mod.Reranker | bool | None = None,
     extra_queries: Sequence[str] = (),
+    local_only: bool = False,
 ) -> RetrievalResult:
     """Chọn các đoạn nguồn để gửi cho AI.
 
@@ -468,6 +469,7 @@ def retrieve(
     max_tokens:     trần token cho các đoạn ở chế độ tìm kiếm.
     source_ids:     giới hạn thêm trong các nguồn này (vẫn chỉ lấy nguồn đang bật).
     retrievers:     thay danh sách retriever mặc định (dùng cho test / embedding).
+    local_only:     chỉ dùng bộ đọc hiểu trên máy và tắt xếp hạng lại.
     focus_tokens:   ngân sách token để đọc TRỌN phần / chương mà câu hỏi gọi đúng tên (None = theo context
                     window, 0 = tắt).
     reranker:       bộ xếp hạng lại (None = theo Cài đặt, False = không dùng).
@@ -524,7 +526,10 @@ def retrieve(
         reason_prefix = ""
 
     if retrievers is None:
-        retrievers = default_retrievers(conn, notebook_id)
+        retrievers = default_retrievers(conn, scope)
+    if local_only:
+        retrievers = local_retrievers(retrievers)
+        reranker = False
     ranker = rerank_mod.current() if reranker is None else (reranker or None)
 
     def rerank(hits: list[Hit]) -> list[Hit]:

@@ -11,18 +11,19 @@ retrieve() trộn kết quả bằng RRF (fusion.py).
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 
-from .base import Retriever
+from .base import Retriever, Scope
 from .embedding import EmbeddingRetriever, get_embedder
 from .lexical import LexicalRetriever
 
 
-def default_retrievers(conn: sqlite3.Connection | None = None, notebook_id: str | None = None) -> list[Retriever]:
+def default_retrievers(conn: sqlite3.Connection | None = None, scope: Scope | None = None) -> list[Retriever]:
     out: list[Retriever] = [LexicalRetriever()]
-    if conn is not None and notebook_id:
+    if conn is not None and scope is not None:
         from .choice import for_notebook
 
-        embedder = for_notebook(conn, notebook_id).searcher
+        embedder = for_notebook(conn, scope.notebook_id, source_ids=scope.source_ids).searcher
     else:
         embedder = get_embedder()
         if embedder is not None and not getattr(embedder, "ready", lambda: True)():
@@ -30,3 +31,11 @@ def default_retrievers(conn: sqlite3.Connection | None = None, notebook_id: str 
     if embedder is not None:
         out.append(EmbeddingRetriever(embedder))
     return out
+
+
+def local_retrievers(retrievers: Sequence[Retriever]) -> list[Retriever]:
+    from .local_embed import LocalEmbedder
+    from .onnx_models import OnnxEmbedder
+
+    return [r for r in retrievers
+            if not isinstance(r, EmbeddingRetriever) or isinstance(r.embedder, (LocalEmbedder, OnnxEmbedder))]

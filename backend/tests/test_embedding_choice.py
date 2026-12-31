@@ -149,6 +149,25 @@ def test_switching_back_reuses_vectors_and_only_reads_changed_sources(db, nid, f
     assert embed_pending(nid) == _chunks(db, e2)
 
 
+def test_search_chooses_embedder_for_selected_sources(db, nid, fake_api):
+    insert_source(db, nid, "A", "Lúa nước")
+    insert_source(db, nid, "B", "Nông nghiệp")
+    choice.set_choice(db, nid, GEM)
+    assert embed_pending(nid) == 2
+
+    selected = insert_source(db, nid, "C", "Thăng Long")
+    other = choice.make(OAI)
+    vector = embedding.pack([1.0] + [0.0] * (other.dim - 1))
+    with db:
+        db.execute("INSERT INTO chunk_vectors (chunk_id, model, vector)"
+                   " SELECT id, ?, ? FROM chunks WHERE source_id = ?", (other.key, vector, selected))
+
+    assert choice.for_notebook(db, nid).searcher.key == choice.make(GEM).key
+    result = retrieve(db, nid, "kinh đô", mode="search", source_ids=[selected])
+    assert "semantic" in result.retrievers_matched
+    assert [c.source_id for c in result.chunks] == [selected]
+
+
 def test_search_uses_previous_embedder_until_new_one_finishes(db, nid, fake_api, monkeypatch):
     insert_source(db, nid, "Sử", TEXT)
     choice.set_choice(db, nid, GEM)
