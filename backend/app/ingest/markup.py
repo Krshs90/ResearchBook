@@ -205,6 +205,39 @@ def html_to_text(root, *, drop: frozenset[str] = frozenset(), skip=None) -> str:
 
 
 _META_CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?\s*([A-Za-z0-9_.:-]+)""", re.I)
+# Bí danh bảng mã theo chuẩn trình duyệt: tránh mất ký tự mở rộng (gb2312 -> gb18030, shift_jis -> cp932, latin-1 -> cp1252).
+_ENCODING_ALIASES = {
+    "gb2312": "gb18030",
+    "gbk": "gb18030",
+    "gb_2312-80": "gb18030",
+    "csgb2312": "gb18030",
+    "shift_jis": "cp932",
+    "shift-jis": "cp932",
+    "sjis": "cp932",
+    "csshiftjis": "cp932",
+    "ms_kanji": "cp932",
+    "iso-8859-1": "cp1252",
+    "iso8859-1": "cp1252",
+    "iso8859_1": "cp1252",
+    "latin-1": "cp1252",
+    "latin1": "cp1252",
+    "us-ascii": "cp1252",
+    "ascii": "cp1252",
+    "euc_kr": "cp949",
+}
+
+
+def canonical_encoding(name: str) -> str:
+    lowered = name.strip().lower()
+    if lowered in _ENCODING_ALIASES:
+        return _ENCODING_ALIASES[lowered]
+    import codecs
+
+    try:
+        canon = codecs.lookup(lowered).name
+    except LookupError:
+        return lowered
+    return _ENCODING_ALIASES.get(canon.lower(), canon)
 
 
 def sniff_encoding(data: bytes) -> str:
@@ -217,7 +250,7 @@ def sniff_encoding(data: bytes) -> str:
         return "utf-16"
     m = _META_CHARSET.search(data[:4096])
     if m:
-        name = m.group(1).decode("ascii", "ignore")
+        name = canonical_encoding(m.group(1).decode("ascii", "ignore"))
         try:
             return codecs.lookup(name).name
         except LookupError:
@@ -227,19 +260,23 @@ def sniff_encoding(data: bytes) -> str:
         return "utf-8"
     except UnicodeDecodeError:
         pass
-    from charset_normalizer import from_bytes
+    from .text import pick_encoding
 
-    best = from_bytes(data[:200_000]).best()
-    return best.encoding if best is not None else "utf-8"
+    return pick_encoding(data[:200_000]) or "utf-8"
 
 
 def parse_html(data: bytes, encoding: str | None = None):
     """Cây HTML (lxml.html, chấp nhận HTML lỗi, thực thể &nbsp;...); None nếu không đọc được."""
     from lxml import etree, html
 
-    parser = html.HTMLParser(encoding=encoding or sniff_encoding(data), remove_comments=True)
+    enc = canonical_encoding(encoding or sniff_encoding(data))
     try:
-        return html.document_fromstring(data, parser=parser)
+        text = data.decode(enc, errors="replace")
+    except (LookupError, UnicodeError):
+        text = data.decode("utf-8", errors="replace")
+    parser = html.HTMLParser(encoding="utf-8", remove_comments=True)
+    try:
+        return html.document_fromstring(text.encode("utf-8"), parser=parser)
     except (etree.ParserError, ValueError, LookupError):
         return None
 
