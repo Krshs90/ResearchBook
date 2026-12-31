@@ -480,6 +480,8 @@ async def _try_model(provider, model_name: str) -> tuple[bool, str]:
             async for ev in stream:
                 if ev.type == "token":
                     reply.append(ev.text)
+                elif ev.type == "rethink":
+                    reply.clear()
                 elif ev.type == "error" and ev.error:
                     return False, ev.error.message
     except TimeoutError:
@@ -728,6 +730,8 @@ async def test_model(provider_id: str, body: SelectedModelUpdate, registry: Mode
             async for ev in stream:
                 if ev.type == "token":
                     reply.append(ev.text)
+                elif ev.type == "rethink":
+                    reply.clear()
                 elif ev.type == "usage" and ev.usage:
                     usage = ev.usage.as_dict()
                 elif ev.type == "error" and ev.error:

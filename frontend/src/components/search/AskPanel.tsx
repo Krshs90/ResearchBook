@@ -83,6 +83,11 @@ export function AskPanel({ question, onOpen }: { question: string; onOpen: (c: A
               thinking += ev.text;
               patch({ thinking });
               break;
+            case "rethink":
+              thinking += ev.text;
+              content = "";
+              patch({ thinking, content });
+              break;
             case "token":
               content += ev.text;
               patch({ content });

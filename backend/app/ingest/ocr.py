@@ -82,6 +82,8 @@ async def _call(provider, model, messages, max_tokens: int, totals: dict) -> str
         async for ev in stream:
             if ev.type == "token":
                 out.append(ev.text)
+            elif ev.type == "rethink":
+                out.clear()
             elif ev.type == "usage" and ev.usage:
                 for k, v in ev.usage.as_dict().items():
                     totals[k] = totals.get(k, 0) + v

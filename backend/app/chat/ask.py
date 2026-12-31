@@ -265,6 +265,9 @@ async def run_ask(req: AskRequest) -> AsyncIterator[str]:
                 yield sse("token", {"text": event.text})
             elif event.type == "thinking":
                 yield sse("thinking", {"text": event.text})
+            elif event.type == "rethink":
+                answer.clear()
+                yield sse("rethink", {"text": event.text})
             elif event.type == "usage" and event.usage:
                 usage = event.usage.as_dict()
                 cost = usage_cost(req.model.price, usage)
