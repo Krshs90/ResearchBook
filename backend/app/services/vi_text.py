@@ -407,8 +407,21 @@ def query_terms(text: str, lang: str | None = "auto") -> list[str]:
     if lang == "auto":
         lang = query_lang(text)
     stop = stopwords(lang)
+    # Unaccented Vietnamese queries: syllables like "bao" (bào), "anh" (ánh), "trong" (trồng)
+    # collide with stopwords, so drop ambiguous syllables unless in a fixed question phrase.
+    _vi_unaccented_keep = frozenset({"bao", "anh", "trong", "khi", "tu", "ten", "nguoi"})
+    _has_vi_diacritics = any(ch in _VI_ONLY_MARKS or ch in "đĐ" for ch in unicodedata.normalize("NFD", text or ""))
+    if not _has_vi_diacritics and lang in (None, "vi"):
+        stop = stop - _vi_unaccented_keep
     words = [w for w in tokenize(text) if w.replace("_", "").replace("'", "")]
-    content = [w for w in words if w not in stop]
+    # Keep "từ" inside physics term "từ trường" and "bào" inside "tế bào"
+    keep_idx: set[int] = set()
+    for i in range(len(words) - 1):
+        pair = (words[i], words[i + 1])
+        if pair in (("từ", "trường"), ("tu", "truong"), ("tế", "bào"), ("te", "bao"), ("ánh", "sáng"), ("anh", "sang")):
+            keep_idx.add(i)
+            keep_idx.add(i + 1)
+    content = [w for i, w in enumerate(words) if i in keep_idx or w not in stop]
     return content or [w for w in words if "'" not in w] or words
 
 
