@@ -135,7 +135,22 @@ function leavePage(): void {
 }
 
 export function ShutdownButton() {
+  const st = useSystemStatus();
   const [busy, setBusy] = useState(false);
+  if (st.data?.mode === "docker") {
+    const note = t("Đang chạy trong Docker. Dùng `docker compose down` hoặc `docker stop` để tắt.");
+    return (
+      <button
+        type="button"
+        onClick={() => toast(note)}
+        aria-label={note}
+        title={note}
+        className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-line bg-subtle text-fg-3 transition hover:text-fg"
+      >
+        <Power className="size-4" strokeWidth={2} />
+      </button>
+    );
+  }
   const run = async () => {
     const ok = await askConfirm({
       title: t("Tắt ResearchBook?"),
@@ -178,6 +193,11 @@ export function useUpdateApp() {
 
   const data: SystemStatus | undefined = st.data;
   const available = !!data?.update_available;
+  const checked = data?.update_checked !== false;
+  const hint =
+    data?.update_kind === "docker"
+      ? t("Có bản ResearchBook mới. Tải image mới bằng `docker compose pull`, rồi chạy `docker compose up -d`.")
+      : t("Có bản ResearchBook mới. Tắt rồi mở lại ResearchBook để dùng bản mới.");
   const canClick = available && !!data?.can_restart && !busy;
 
   const recheck = async () => {
@@ -216,18 +236,21 @@ export function useUpdateApp() {
     }
   };
 
-  return { data, available, canClick, busy, update, recheck };
+  return { data, available, checked, hint, canClick, busy, update, recheck };
 }
 
 export function VersionBadge() {
-  const { data, available, canClick, busy, update, recheck } = useUpdateApp();
+  const { data, available, checked, hint, canClick, busy, update, recheck } = useUpdateApp();
 
   if (!data) return null;
   const title = available
     ? data.can_restart
       ? t("Có bản ResearchBook mới. Bấm để cập nhật.")
-      : t("Có bản ResearchBook mới. Tắt rồi mở lại ResearchBook để dùng bản mới.")
-    : t("Bạn đang dùng bản mới nhất");
+      : hint
+    : checked
+      ? t("Bạn đang dùng bản mới nhất")
+      : t("Chưa kiểm tra được bản mới. ResearchBook sẽ tự thử lại.");
+  const explain = available && data.update_kind === "docker";
 
   // Một viên thuốc gọn: [logo  ResearchBook  v 1.5 | trạng thái cập nhật].
   return (
@@ -249,15 +272,15 @@ export function VersionBadge() {
         <span className="h-4 w-px bg-line" aria-hidden />
         <button
           type="button"
-          onClick={() => void update()}
-          disabled={!canClick}
-          aria-disabled={!canClick}
+          onClick={() => (explain ? toast(hint) : void update())}
+          disabled={!canClick && !explain}
+          aria-disabled={!canClick && !explain}
           title={title}
           className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium transition ${
             canClick
               ? "rb-update-glow cursor-pointer bg-accent text-accent-fg hover:bg-accent-hover"
               : available
-                ? "cursor-not-allowed bg-warn-soft text-warn"
+                ? `${explain ? "cursor-pointer" : "cursor-not-allowed"} bg-warn-soft text-warn`
                 : "cursor-default text-fg-3"
           }`}
         >
@@ -265,10 +288,10 @@ export function VersionBadge() {
             <Loader2 className="size-3.5 animate-spin" />
           ) : available ? (
             <RefreshCw className="size-3.5" />
-          ) : (
+          ) : checked ? (
             <CircleCheck className="size-3.5 text-ok" />
-          )}
-          {available ? t("Cập nhật bản mới") : t("Đã là bản mới nhất")}
+          ) : null}
+          {available ? t("Cập nhật bản mới") : checked ? t("Đã là bản mới nhất") : t("Chưa kiểm tra cập nhật")}
         </button>
       </div>
     </div>
