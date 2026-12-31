@@ -196,6 +196,35 @@ def trim_history(history: Sequence[ChatMessage], budget_tokens: int) -> list[Cha
     return out
 
 
+TOO_LONG_CODES = frozenset({"context_too_long", "too_large_for_plan"})
+
+
+async def _stream_answer(req: ChatRequest, history: list[ChatMessage], final_turn: ChatMessage, system: str,
+                         max_output_tokens: int | None, sent: list[ChatMessage]) -> AsyncIterator[StreamEvent]:
+    for past in ([history, []] if history else [[]]):
+        sent[:] = [*mark_history_cache(past), final_turn]
+        stream = req.provider.stream_chat(
+            list(sent),
+            system,
+            req.model,
+            req.reasoning_level,  # type: ignore[arg-type]
+            max_output_tokens=max_output_tokens,
+        )
+        answered = False
+        try:
+            async for event in stream:
+                if past and not answered and event.error and event.error.code in TOO_LONG_CODES:
+                    break
+                answered = answered or event.type in ("token", "thinking")
+                yield event
+            else:
+                return
+        finally:
+            aclose = getattr(stream, "aclose", None)
+            if aclose is not None:
+                await aclose()
+
+
 def _insert_messages(conn: sqlite3.Connection, req: ChatRequest) -> tuple[str, str]:
     ts = now_iso()
     assistant_id = new_id()
@@ -326,15 +355,10 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                 2048, max(512, req.model.context_window // 4)
             )
             fixed_tokens = estimate_tokens(system) + estimate_tokens(final_turn.text) + 200
-            history = trim_history(history, req.model.context_window - reserve - fixed_tokens)
-        messages = [*mark_history_cache(history), final_turn]
-        stream = req.provider.stream_chat(
-            messages,
-            system,
-            req.model,
-            req.reasoning_level,  # type: ignore[arg-type]
-            max_output_tokens=max_out,
-        )
+            room = (req.model.context_window - reserve) / tokencal.factor("chat", req.model.provider)
+            history = trim_history(history, int(room) - fixed_tokens)
+        messages: list[ChatMessage] = []
+        stream = _stream_answer(req, history, final_turn, system, max_out, messages)
         finish_reason = "stop"
         async for event in stream:
             if event.type == "token":
