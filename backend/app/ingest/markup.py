@@ -223,6 +223,7 @@ _ENCODING_ALIASES = {
     "latin1": "cp1252",
     "us-ascii": "cp1252",
     "ascii": "cp1252",
+    "euc_kr": "cp949",
 }
 
 
@@ -271,7 +272,7 @@ def parse_html(data: bytes, encoding: str | None = None):
     enc = canonical_encoding(encoding or sniff_encoding(data))
     try:
         text = data.decode(enc, errors="replace")
-    except LookupError:
+    except (LookupError, UnicodeError):
         text = data.decode("utf-8", errors="replace")
     parser = html.HTMLParser(encoding="utf-8", remove_comments=True)
     try:
