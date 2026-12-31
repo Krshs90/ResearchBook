@@ -403,7 +403,7 @@ def stopwords(lang: str | None) -> frozenset[str]:
 _KEEP_SPANISH_CHAT = frozenset("tb tmb xq pq porfa".split())
 
 
-def _is_meaningful_cap(orig_tokens: list[str], idx: int, all_caps_query: bool) -> bool:
+def _is_meaningful_cap(orig_tokens: list[str], idx: int, all_caps_query: bool, lang: str | None) -> bool:
     if all_caps_query or idx >= len(orig_tokens):
         return False
     tok = orig_tokens[idx]
@@ -412,8 +412,8 @@ def _is_meaningful_cap(orig_tokens: list[str], idx: int, all_caps_query: bool) -
     # Acronyms / all-caps tokens (AI, US, TB, WHO, CAD, vitamin A)
     if tok.isupper() and tok.isalpha() and len(tok) <= 6:
         return True
-    # Capitalized proper nouns inside a sentence (Anh, May)
-    if idx > 0 and tok[0].isupper() and tok[1:].islower():
+    # Capitalized proper nouns inside a sentence (Anh, May) — skip German where all nouns are capitalized.
+    if lang != "de" and idx > 0 and tok[0].isupper() and tok[1:].islower():
         return True
     return False
 
@@ -434,7 +434,7 @@ def query_terms(text: str, lang: str | None = "auto") -> list[str]:
     if len(raw_orig) == len(words):
         content = [
             w for i, w in enumerate(words)
-            if w not in stop or _is_meaningful_cap(raw_orig, i, all_caps)
+            if w not in stop or _is_meaningful_cap(raw_orig, i, all_caps, lang)
         ]
     else:
         content = [w for w in words if w not in stop]
