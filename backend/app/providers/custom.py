@@ -121,7 +121,7 @@ class CustomAnthropicProvider(_CustomMixin, AnthropicProvider):
         for m in items or []:
             if isinstance(m, dict) and m.get("id"):
                 out.append({"model": str(m["id"]), "label": str(m.get("display_name") or m["id"]),
-                            "context_window": m.get("max_input_tokens") or m.get("context_length"),
+                            "context_window": m.get("max_input_tokens") or m.get("context_length") or m.get("max_model_len"),
                             "max_output_tokens": m.get("max_tokens"), "supports_reasoning": False})
         return out
 
