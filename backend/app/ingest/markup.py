@@ -302,6 +302,17 @@ def main_content(root):
     return body
 
 
+_CHROME_BESIDE_FORMS = PAGE_CHROME - {"form"}
+
+
+def _page_forms(content) -> set:
+    forms = [el for el in content.iter() if local_name(el) == "form"]
+    if not forms:
+        return set()
+    total = len(html_to_text(content, drop=_CHROME_BESIDE_FORMS))
+    return {el for el in forms if len(html_to_text(el, drop=_CHROME_BESIDE_FORMS)) >= MAIN_SHARE * total}
+
+
 def extract_html_file(path: Path) -> ExtractedDoc:
     """Tệp .html / .htm (trang web lưu về máy, tài liệu xuất ra HTML)."""
     from .text import extract_text_bytes
@@ -323,11 +334,11 @@ def extract_html_file(path: Path) -> ExtractedDoc:
         raise IngestError(tr("Nội dung file không phải {label} dù có đuôi tương ứng (file hỏng hoặc bị đổi đuôi).",
                              label="HTML"))
     content = main_content(root)
-    total = _text_len(content)
-    drop = PAGE_CHROME
-    if total and any(local_name(el) == "form" and _text_len(el) >= MAIN_SHARE * total for el in content.iter()):
-        drop = PAGE_CHROME - {"form"}
-    text = html_to_text(content, drop=drop)
+    page_forms = _page_forms(content)
+    text = html_to_text(content, drop=_CHROME_BESIDE_FORMS,
+                        skip=lambda el: local_name(el) == "form" and el not in page_forms)
+    if not has_meaningful_text(text):
+        text = html_to_text(content, drop=_CHROME_BESIDE_FORMS)
     if not has_meaningful_text(text):
         raise IngestError(tr("File {kind} không có nội dung chữ.", kind="HTML"))
     return ExtractedDoc(text=text, title=_title(root))

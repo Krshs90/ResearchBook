@@ -40,3 +40,24 @@ def test_keeps_table_caption_and_pre_br_newlines(tmp_path):
     assert "Quarterly Revenue" in doc.text
     assert doc.text.index("Quarterly Revenue") < doc.text.index("| Q1 |")
     assert "line1\nline2\nline3" in doc.text
+
+
+def test_small_forms_are_still_left_out(tmp_path):
+    p = tmp_path / "forms.html"
+    body = "<p>Main article body with plenty of useful text for readers of this page.</p>" * 3
+    p.write_text(
+        "<html><body><form id='page'><nav>Home menu</nav>" + body + "</form>"
+        "<form id='search'><label>Search this site</label></form>"
+        "<script>" + "var state = 1; " * 200 + "</script></body></html>",
+        encoding="utf-8",
+    )
+    text = extract_html_file(p).text
+    assert text.count("Main article body") == 3
+    assert "Search this site" not in text and "Home menu" not in text
+
+
+def test_page_split_over_several_forms_is_read(tmp_path):
+    p = tmp_path / "many.html"
+    part = "<form><p>Section with useful text for the readers of this page.</p></form>"
+    p.write_text("<html><body>" + part * 3 + "</body></html>", encoding="utf-8")
+    assert extract_html_file(p).text.count("Section with useful text") == 3
