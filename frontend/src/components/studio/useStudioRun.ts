@@ -50,7 +50,11 @@ export function useStudioRun(notebookId: string) {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
-      const patch = (p: Partial<StudioRun>) => setRun((cur) => (cur ? { ...cur, ...p } : cur));
+      const isCurrent = () => abortRef.current === controller;
+      const patch = (p: Partial<StudioRun>) => {
+        if (!isCurrent()) return;
+        setRun((cur) => (cur ? { ...cur, ...p } : cur));
+      };
       setRun({
         runId: Date.now(), task, title, options, modelLabel: null, reasoning, strategy: null, parts: 0, stage: "connecting",
         progress: null, quizDone: 0, citations: null, usage: null, status: "running", noteId: null, error: null,
@@ -82,6 +86,7 @@ export function useStudioRun(notebookId: string) {
             : {}),
         };
         for await (const ev of postSSE<StudioEvent>(api.studioUrl(notebookId, task), body, controller.signal)) {
+          if (!isCurrent()) break;
           switch (ev.type) {
             case "start":
               patch({ modelLabel: ev.model_label, reasoning: ev.reasoning_level, strategy: ev.strategy, parts: ev.parts });
@@ -132,13 +137,16 @@ export function useStudioRun(notebookId: string) {
               break;
           }
         }
-        if (controller.signal.aborted) patch({ status: "stopped" });
+        if (isCurrent() && controller.signal.aborted) patch({ status: "stopped" });
       } catch (e) {
+        if (!isCurrent()) return;
         const message = e instanceof ApiError ? e.message : t("Đã xảy ra lỗi.");
         patch({ status: "error", error: { code: "request", message, retry: false, alternatives: [] } });
       } finally {
-        if (abortRef.current === controller) abortRef.current = null;
-        await qc.invalidateQueries({ queryKey: keys.notes(notebookId) });
+        if (isCurrent()) {
+          abortRef.current = null;
+          await qc.invalidateQueries({ queryKey: keys.notes(notebookId) });
+        }
       }
     },
     [notebookId, qc],
