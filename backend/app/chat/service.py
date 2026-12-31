@@ -57,6 +57,7 @@ from .sessions import latest_session_id, session_title
 from .translate import needs_translation, translate_query
 from ..services import tokencal
 from ..services.chunker import estimate_tokens
+from ..services.vi_text import term_count
 from .prompts import SYSTEM_PROMPT, build_user_turn, format_sources, number_chunks, question_block, system_outline
 from .styles import output_tokens_for, retrieval_factor, style_block, style_reminder
 
@@ -444,8 +445,6 @@ FOLLOWUP_MAX_TERMS = 4  # câu hỏi có ít từ có nghĩa hơn mức này đ�
 def contextual_query(question: str, history: Sequence[ChatMessage]) -> str:
     """Câu tra cứu cho câu hỏi: câu hỏi tiếp nối ngắn ("còn chương sau?", "tại sao vậy?") thường thiếu
     từ khoá -> ghép thêm câu hỏi trước đó của người dùng để tìm đúng chủ đề đang nói."""
-    from ..services.vi_text import term_count
-
     prev = next((m.content for m in reversed(history) if m.role == "user" and m.content.strip()), None)
     if not prev or term_count(question) >= FOLLOWUP_MAX_TERMS:
         return question
@@ -457,7 +456,7 @@ def question_language(question: str, history: Sequence[ChatMessage]) -> str | No
     if lang:
         return lang
     # Chỉ kế thừa ngôn ngữ lượt trước cho câu tiếp nối 1-2 từ ("ok", "và?").
-    if len(question.split()) > 2:
+    if len(question.split()) > 2 or term_count(question) > 1:
         return None
     prev = next((m.content for m in reversed(history) if m.role == "user" and m.content.strip()), None)
     return detect(prev) if prev else None
