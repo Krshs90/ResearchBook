@@ -118,6 +118,34 @@ def test_test_connection_before_saving(client, reg):
     assert ai_config.load_providers() == []  # kiểm tra không lưu gì
 
 
+@pytest.mark.parametrize("mode, expected, cursors", [
+    ("paged", REMOTE[:2], [None, REMOTE[0]]),
+    ("plain", REMOTE[:2], [None]),
+    ("repeated", REMOTE[:1], [None, REMOTE[0]]),
+])
+def test_anthropic_gateway_model_pages(client, reg, mode, expected, cursors):
+    _, gw = reg
+    requests = []
+    models = [{"id": name} for name in REMOTE[:2]]
+
+    def gateway(req):
+        if not req.url.path.endswith("/models"):
+            return gw(req)
+        after = req.url.params.get("after_id")
+        requests.append(after)
+        if mode == "plain":
+            return httpx.Response(200, json=models)
+        if after is None or mode == "repeated":
+            return httpx.Response(200, json={"data": models[:1], "has_more": True, "last_id": REMOTE[0]})
+        return httpx.Response(200, json={"data": models[1:], "has_more": False, "last_id": REMOTE[1]})
+
+    settings_router._TEST_TRANSPORT["value"] = httpx.MockTransport(gateway)
+    r = client.post("/api/settings/ai/custom/test", json={
+        "kind": "anthropic", "base_url": "https://gw.example.com", "api_key": GOOD_KEY})
+    assert r.json()["models"] == expected
+    assert requests == cursors
+
+
 @pytest.mark.parametrize("kind", ["openai", "anthropic"])
 @pytest.mark.parametrize("answer, expected, requests", [
     (httpx.Response(200, html="<!doctype html>\n<html>\n<p>Welcome</p>\n</html>"), "/v1", 1),

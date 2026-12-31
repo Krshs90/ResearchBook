@@ -111,14 +111,26 @@ class CustomAnthropicProvider(_CustomMixin, AnthropicProvider):
         return f"{self.base_url}/v1/models", self._headers()
 
     async def list_remote_models(self) -> list[dict[str, Any]]:
+        items = []
+        params: dict[str, Any] = {"limit": 1000}
         async with self._client() as client:
-            resp = await client.get(f"{self.base_url}/v1/models", headers=self._headers(), params={"limit": 1000})
-            if resp.status_code >= 400:
-                raise await self.abort_from_http(resp)
-            data = resp.json()
-        items = data.get("data") if isinstance(data, dict) else data
+            for _ in range(10):  # same page limit as AnthropicProvider
+                resp = await client.get(f"{self.base_url}/v1/models", headers=self._headers(), params=params)
+                if resp.status_code >= 400:
+                    raise await self.abort_from_http(resp)
+                data = resp.json()
+                if not isinstance(data, dict):
+                    items.extend(data or [])
+                    break
+                cursor = data.get("last_id")
+                if cursor and cursor == params.get("after_id"):
+                    break
+                items.extend(data.get("data") or [])
+                if not data.get("has_more") or not cursor:
+                    break
+                params["after_id"] = cursor
         out = []
-        for m in items or []:
+        for m in items:
             if isinstance(m, dict) and m.get("id"):
                 out.append({"model": str(m["id"]), "label": str(m.get("display_name") or m["id"]),
                             "context_window": m.get("max_input_tokens") or m.get("context_length") or m.get("max_model_len"),
