@@ -72,11 +72,16 @@ class _Writer:
         self.blocks: list[str] = []
         self.buf: list[str] = []
         self.prefix = ""
+        self._in_content = 0
 
     # ---------------------------------------------------------- chung
 
     def _skipped(self, el, name: str) -> bool:
-        return name in self.drop or _hidden(el) or bool(self.skip and self.skip(el))
+        if _hidden(el) or bool(self.skip and self.skip(el)):
+            return True
+        if name in ("header", "footer") and self._in_content > 0:
+            return False
+        return name in self.drop
 
     def flush(self) -> None:
         raw = "".join(self.buf)
@@ -154,7 +159,7 @@ class _Writer:
             return
         if name == "pre":
             self.flush()
-            text = "".join(el.itertext()).strip("\n")
+            text = self._pre_text(el).strip("\n")
             if text.strip():
                 self.blocks.append(text)
             return
@@ -170,15 +175,43 @@ class _Writer:
             self.flush()
             if name == "li":
                 self.prefix = "- "
+        entered = name in ("article", "main")
+        if entered:
+            self._in_content += 1
         self.buf.append(_WS.sub(" ", el.text or ""))
         for child in el:
             self.walk(child)
             self.buf.append(_WS.sub(" ", child.tail or ""))
+        if entered:
+            self._in_content -= 1
         if block:
             self.flush()
             self.prefix = ""
 
+    def _pre_text(self, el) -> str:
+        parts: list[str] = []
+
+        def collect(node) -> None:
+            if node.text:
+                parts.append(node.text)
+            for child in node:
+                cname = local_name(child)
+                if cname == "br":
+                    parts.append("\n")
+                elif cname and not self._skipped(child, cname):
+                    collect(child)
+                if child.tail:
+                    parts.append(child.tail)
+
+        collect(el)
+        return "".join(parts)
+
     def _table(self, table) -> None:
+        for child in table:
+            if local_name(child) == "caption":
+                cap = self._flat_text(child)
+                if cap:
+                    self.blocks.append(cap)
         rows: list[str] = []
         for tr_el in table.iter():
             if local_name(tr_el) != "tr":
@@ -306,6 +339,17 @@ def main_content(root):
     return body
 
 
+_CHROME_BESIDE_FORMS = PAGE_CHROME - {"form"}
+
+
+def _page_forms(content) -> set:
+    forms = [el for el in content.iter() if local_name(el) == "form"]
+    if not forms:
+        return set()
+    total = len(html_to_text(content, drop=_CHROME_BESIDE_FORMS))
+    return {el for el in forms if len(html_to_text(el, drop=_CHROME_BESIDE_FORMS)) >= MAIN_SHARE * total}
+
+
 def extract_html_file(path: Path) -> ExtractedDoc:
     """Tệp .html / .htm (trang web lưu về máy, tài liệu xuất ra HTML)."""
     from .text import extract_text_bytes
@@ -326,7 +370,12 @@ def extract_html_file(path: Path) -> ExtractedDoc:
     if root is None:
         raise IngestError(tr("Nội dung file không phải {label} dù có đuôi tương ứng (file hỏng hoặc bị đổi đuôi).",
                              label="HTML"))
-    text = html_to_text(main_content(root), drop=PAGE_CHROME)
+    content = main_content(root)
+    page_forms = _page_forms(content)
+    text = html_to_text(content, drop=_CHROME_BESIDE_FORMS,
+                        skip=lambda el: local_name(el) == "form" and el not in page_forms)
+    if not has_meaningful_text(text):
+        text = html_to_text(content, drop=_CHROME_BESIDE_FORMS)
     if not has_meaningful_text(text):
         raise IngestError(tr("File {kind} không có nội dung chữ.", kind="HTML"))
     return ExtractedDoc(text=text, title=_title(root))
