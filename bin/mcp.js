@@ -829,6 +829,7 @@ const TOOLS = [
         data: {
           source_id: r.source.id,
           title: r.source.title,
+          text: text.slice(start, end),
           offset: start,
           end,
           total_chars: text.length,
@@ -1064,6 +1065,7 @@ const TOOLS = [
           notebook_title: nb.title,
           title: note.title || null,
           kind: note.kind || task,
+          content: shown,
           citations: citationData(citations),
           cost_usd: cost,
         },
