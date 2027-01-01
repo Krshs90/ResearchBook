@@ -571,11 +571,18 @@ def retrieve(
             merged.sort(key=lambda c: (order.get(c.source_id, 0), c.position))
             _trim_overlaps(merged)
             read = sum(c.token_estimate for c in focused)
+            target_total = focus_mod.focus_tokens(conn, target)
             names = ", ".join(target.labels[:3]) + ("…" if len(target.labels) > 3 else "")
             kw = {"names": names, "n": len(focused), "tokens": _fmt(read)}
-            text = (tr("Đọc trọn {names} ({n} đoạn, ~{tokens} token) và thêm {more} đoạn liên quan khác.",
-                       more=len(rest), **kw) if rest else
-                    tr("Đọc trọn {names} ({n} đoạn, ~{tokens} token).", **kw))
+            if target_total > read and focus_budget < target_total:
+                kw["total"] = _fmt(target_total)
+                text = (tr("Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token) và thêm {more} đoạn liên quan khác.",
+                           more=len(rest), **kw) if rest else
+                        tr("Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token).", **kw))
+            else:
+                text = (tr("Đọc trọn {names} ({n} đoạn, ~{tokens} token) và thêm {more} đoạn liên quan khác.",
+                           more=len(rest), **kw) if rest else
+                        tr("Đọc trọn {names} ({n} đoạn, ~{tokens} token).", **kw))
             return result("search", merged, f"{reason_prefix}{text}{ranked_note()}")
 
     hits = rerank(_fused_hits(conn, query, scope, top_k * 3, retrievers, extra, outcome)) if query else None

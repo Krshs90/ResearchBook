@@ -881,6 +881,14 @@
  "Đọc hiểu tiếng Việt và hơn 100 ngôn ngữ tốt nhất trong các bộ chạy trên máy, đọc trọn cả đoạn dài. Nặng: đọc tài liệu chậm hơn bộ nhẹ khoảng 3 lần.": "El mejor motor local para vietnamita y más de 100 idiomas, y lee los fragmentos largos completos. Pesado: lee los documentos unas 3 veces más lento que los motores ligeros.",
  "Đọc hiểu tài liệu tiếng Việt, tiếng Anh và tiếng Pháp. Bản nhẹ, đủ cho hầu hết tài liệu.": "Entiende documentos en vietnamita, inglés y francés. Versión ligera, suficiente para la mayoría de documentos.",
  "Đọc lại các đoạn tìm được cùng câu hỏi rồi đưa đoạn sát ý nhất lên đầu, ngay trên máy: miễn phí, không cần key, hỗ trợ tiếng Việt. Mỗi câu hỏi chờ thêm khoảng 5-10 giây. Cài xong, bật ở Cài đặt → Đọc hiểu nguồn.": "Vuelve a leer los fragmentos encontrados junto con tu pregunta y pone primero los más pertinentes, en tu propio ordenador: gratis, sin clave, admite vietnamita. Cada pregunta espera unos 5-10 segundos más. Después de instalarlo, actívalo en Ajustes → Comprensión de fuentes.",
+ "Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token) và thêm {more} đoạn liên quan khác.": {
+  "one": "Leída parte de {names} ({n} pasaje, ~{tokens}/{total} tokens) y {more} otros pasajes relevantes.",
+  "other": "Leída parte de {names} ({n} pasajes, ~{tokens}/{total} tokens) y {more} otros pasajes relevantes."
+ },
+ "Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token).": {
+  "one": "Leída parte de {names} ({n} pasaje, ~{tokens}/{total} tokens).",
+  "other": "Leída parte de {names} ({n} pasajes, ~{tokens}/{total} tokens)."
+ },
  "Đọc theo ngữ cảnh, rất rẻ; đọc tiếng Việt tốt (bảng xếp hạng cộng đồng).": "Contextual y muy barato; bueno con el vietnamita (clasificación de la comunidad).",
  "Đọc tiếng Việt tốt nhất trong các API trả phí (bảng xếp hạng cộng đồng). Có gói miễn phí.": "El mejor con el vietnamita entre las API de pago (clasificación de la comunidad). Tiene plan gratuito.",
  "Đọc trọn {names} ({n} đoạn, ~{tokens} token) và thêm {more} đoạn liên quan khác.": {

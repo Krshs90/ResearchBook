@@ -687,8 +687,45 @@ def select_focus_chunks(conn: sqlite3.Connection, focus: Focus, budget: int,
     if total <= budget:
         chosen = [rows for _, _, rows in units]
     else:
+        named_units = [u for u in units if u[0] >= NAMED_BOOST]
+        other_units = [u for u in units if u[0] < NAMED_BOOST]
         used = 0
-        for _, _, rows in sorted(units, key=lambda u: (-u[0], u[1])):
+        if named_units:
+            named_cost = sum(r["token_estimate"] or 0 for _, _, rows in named_units for r in rows)
+            if named_cost <= budget:
+                for _, _, rows in named_units:
+                    chosen.append(rows)
+                used = named_cost
+            else:
+                # Chia đều ngân sách cho các mục được gọi tên (water-filling: mục ngắn lấy trọn, phần dư chia cho mục dài).
+                ordered = sorted(
+                    ((sum(r["token_estimate"] or 0 for r in rows), rows) for _, _, rows in named_units),
+                    key=lambda item: item[0],
+                )
+                remaining = budget
+                left = len(ordered)
+                for cost, rows in ordered:
+                    share = remaining // left
+                    if cost <= share:
+                        chosen.append(rows)
+                        remaining -= cost
+                    else:
+                        part: list[sqlite3.Row] = []
+                        taken = 0
+                        for r in rows:
+                            tok = r["token_estimate"] or 0
+                            if part and taken + tok > share:
+                                break
+                            if not part and tok > share:
+                                break
+                            part.append(r)
+                            taken += tok
+                        if part:
+                            chosen.append(part)
+                            remaining -= taken
+                    left -= 1
+                used = budget - remaining
+        for _, _, rows in sorted(other_units, key=lambda u: (-u[0], u[1])):
             cost = sum(r["token_estimate"] or 0 for r in rows)
             if used + cost <= budget:
                 chosen.append(rows)
