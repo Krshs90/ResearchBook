@@ -9,6 +9,7 @@
  */
 "use strict";
 
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
@@ -19,9 +20,35 @@ const init = fs.readFileSync(path.join(ROOT, "backend", "app", "__init__.py"), "
 const m = init.match(/__version__\s*=\s*"([^"]+)"/);
 
 function norm(v) {
-  const nums = (v.split("-")[0].match(/\d+/g) || []).map(Number);
+  const nums = (String(v).split("-")[0].match(/\d+/g) || []).map(Number);
   while (nums.length < 3) nums.push(0);
   return nums.slice(0, 3).join(".");
+}
+
+function frontendFingerprint(frontendDir) {
+  const hash = crypto.createHash("sha256");
+  const roots = ["src", "public", "index.html", "package.json", "package-lock.json", "vite.config.ts", "vite.config.js", "tsconfig.json"];
+  const files = [];
+  function walk(abs, rel) {
+    if (!fs.existsSync(abs)) return;
+    const st = fs.statSync(abs);
+    if (st.isDirectory()) {
+      for (const name of fs.readdirSync(abs).sort()) {
+        walk(path.join(abs, name), `${rel}/${name}`);
+      }
+    } else if (st.isFile()) {
+      files.push([rel, abs]);
+    }
+  }
+  for (const r of roots) walk(path.join(frontendDir, r), r);
+  files.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  for (const [rel, abs] of files) {
+    hash.update(rel);
+    hash.update("\0");
+    hash.update(fs.readFileSync(abs));
+    hash.update("\0");
+  }
+  return hash.digest("hex");
 }
 
 if (!m || norm(m[1]) !== norm(pkg.version)) {
@@ -29,16 +56,48 @@ if (!m || norm(m[1]) !== norm(pkg.version)) {
   process.exit(1);
 }
 
+const citationFile = path.join(ROOT, "CITATION.cff");
+if (fs.existsSync(citationFile)) {
+  const cff = fs.readFileSync(citationFile, "utf8");
+  const cm = cff.match(/^version:\s*"?([^"\r\n]+?)"?\s*$/m);
+  if (!cm || norm(cm[1]) !== norm(pkg.version)) {
+    console.error(`Phiên bản không khớp: package.json ${pkg.version} - CITATION.cff ${cm ? cm[1] : "?"}`);
+    process.exit(1);
+  }
+}
+
+const serverFile = path.join(ROOT, "server.json");
+if (fs.existsSync(serverFile)) {
+  const server = JSON.parse(fs.readFileSync(serverFile, "utf8"));
+  const badPkg = (server.packages || []).find((p) => p.version !== pkg.version);
+  if (server.version !== pkg.version || badPkg) {
+    console.error(
+      `Phiên bản không khớp: package.json ${pkg.version} - server.json ${badPkg ? badPkg.version : server.version}`,
+    );
+    process.exit(1);
+  }
+}
+
 const frontend = path.join(ROOT, "frontend");
+const stampFile = path.join(frontend, "dist", ".source-fingerprint");
+const currentFp = frontendFingerprint(frontend);
 if (fs.existsSync(path.join(frontend, "node_modules"))) {
   // Windows: npm là npm.cmd nên chạy qua shell (một chuỗi lệnh, không truyền mảng tham số).
   const r = process.platform === "win32"
     ? spawnSync("npm run build", { cwd: frontend, stdio: "inherit", shell: true })
     : spawnSync("npm", ["run", "build"], { cwd: frontend, stdio: "inherit" });
   if (r.status !== 0) process.exit(r.status || 1);
+  fs.writeFileSync(stampFile, `${currentFp}\n`);
 }
 if (!fs.existsSync(path.join(frontend, "dist", "index.html"))) {
   console.error("Thiếu frontend/dist: chạy `npm ci` trong thư mục frontend rồi thử lại.");
+  process.exit(1);
+}
+const builtFp = fs.existsSync(stampFile) ? fs.readFileSync(stampFile, "utf8").trim() : "";
+if (builtFp !== currentFp) {
+  console.error(
+    "frontend/dist có thể đã cũ (không khớp mã nguồn frontend). Chạy `npm ci && npm run build` trong thư mục frontend rồi thử lại.",
+  );
   process.exit(1);
 }
 
@@ -56,18 +115,6 @@ const cliText = fs.readFileSync(cli, "utf8");
 if (cliText.includes("\r")) {
   fs.writeFileSync(cli, cliText.replace(/\r\n/g, "\n"));
   console.log("bin/rsbook.js: đã đổi xuống dòng CRLF -> LF (cho Mac / Linux).");
-}
-
-const serverFile = path.join(ROOT, "server.json");
-if (fs.existsSync(serverFile)) {
-  const server = JSON.parse(fs.readFileSync(serverFile, "utf8"));
-  const stale = server.version !== pkg.version || (server.packages || []).some((p) => p.version !== pkg.version);
-  if (stale) {
-    server.version = pkg.version;
-    for (const p of server.packages || []) p.version = pkg.version;
-    fs.writeFileSync(serverFile, `${JSON.stringify(server, null, 2)}\n`);
-    console.log(`server.json: đã đổi phiên bản thành ${pkg.version} (nhớ commit).`);
-  }
 }
 
 console.log(`researchbook ${pkg.version}: sẵn sàng đóng gói.`);
