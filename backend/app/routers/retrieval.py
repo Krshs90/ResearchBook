@@ -81,7 +81,7 @@ def global_search(db: sqlite3.Connection, query: str, per_notebook: int) -> Glob
             continue
         searched += 1
         result = retrieve(db, nb["id"], query, mode="search", top_k=per_notebook,  # type: ignore[arg-type]
-                          local_only=True)
+                          fallback_leading=False, local_only=True)
         retrievers.update(result.retrievers)
         labels = load_page_labels(db, {c.source_id for c in result.chunks})
         for rank, c in enumerate(result.chunks[:per_notebook]):
