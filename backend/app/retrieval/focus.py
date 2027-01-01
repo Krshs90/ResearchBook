@@ -572,18 +572,22 @@ def find_focus(conn: sqlite3.Connection, scope: Scope, query: str) -> Focus:
     titles = {r[0]: r[1] for r in conn.execute(
         f"SELECT id, title FROM sources WHERE id IN ({marks})", scope.source_ids)}
     blocks = title_blocks(conn, scope.source_ids)
-    # Tên nguồn và khối tiêu đề: chỉ những cụm đủ đặc trưng (_usable) mới được dùng để khớp.
+    # Tên nguồn và khối tiêu đề: tách cụm giống tiêu đề mục (_heading_phrases) để "Chapter 3 - Genetics.docx" khớp
+    # với câu hỏi "chapter 3"; chỉ những cụm đủ đặc trưng (_usable) mới được dùng để khớp.
+    label_hit = False
     for sid in scope.source_ids:
-        phrases = [tokens(titles.get(sid, ""))] + [tokens(x) for x in blocks.get(sid, [])]
-        if any(_usable(p) and _contains(q, p) for p in phrases):
+        title = titles.get(sid, "")
+        phrases = _heading_phrases(title) + [tokens(x) for x in blocks.get(sid, [])]
+        matched = [p for p in phrases if _usable(p) and _contains(q, p)]
+        if matched:
             focus.source_ids.append(sid)
             sub = " · ".join(blocks.get(sid, []))
-            focus.labels.append(f"{titles.get(sid, '')}" + (f" ({sub})" if sub else ""))
+            focus.labels.append(f"{title}" + (f" ({sub})" if sub else ""))
+            label_hit = label_hit or any(t.isdigit() for p in matched for t in p)
     rows = conn.execute(
         f"SELECT source_id, heading, MIN(position) FROM chunks WHERE source_id IN ({marks})"
         f" AND heading IS NOT NULL AND heading <> '' GROUP BY source_id, heading ORDER BY source_id, 3",
         scope.source_ids).fetchall()
-    label_hit = False
     for sid, heading, _ in rows:
         matched = [p for p in _heading_phrases(heading) if _contains(q, p)]
         if matched:
@@ -598,6 +602,14 @@ def find_focus(conn: sqlite3.Connection, scope: Scope, query: str) -> Focus:
     if not label_hit and any(t.isdigit() and _CANON.get(prev) for prev, t in zip(q, q[1:])):
         cq = _canon(q)
         cq_par = ["section" if x in _PARAGRAPH else c for x, c in zip(q, cq)]  # "Paragraph 5" = "§ 5" (luật Đức)
+        for sid in scope.source_ids:
+            title = titles.get(sid, "")
+            label = _label(tokens(title))
+            if label and _CANON.get(label[0]) and sid not in focus.source_ids \
+                    and (_contains(cq, _canon(label)) or "§" in title and _contains(cq_par, _canon(label))):
+                focus.source_ids.append(sid)
+                sub = " · ".join(blocks.get(sid, []))
+                focus.labels.append(f"{title}" + (f" ({sub})" if sub else ""))
         for sid, heading, _ in rows:
             label = _label(tokens(heading))
             if label and _CANON.get(label[0]) and (sid, heading) not in focus.sections \
