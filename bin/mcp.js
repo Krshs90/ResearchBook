@@ -504,21 +504,45 @@ function checkFiles(list) {
   return out;
 }
 
-async function waitSources(ctx, ids, seconds) {
+function summarizeEmbedding(idx) {
+  if (!idx) return null;
+  const total = Number(idx.total) || 0;
+  const embedded = Number(idx.embedded) || 0;
+  const enabled = Boolean(idx.enabled);
+  const phase = idx.phase || (enabled ? (total > 0 && embedded < total ? "indexing" : "ready") : "off");
+  const ratio = !enabled ? null : total === 0 ? 1 : Math.min(1, embedded / total);
+  const ready = !enabled || phase === "ready" || phase === "off";
+  return { enabled, phase, embedded, total, ratio, ready };
+}
+
+async function fetchIndexStatus(ctx, nbId) {
+  if (!nbId) return null;
+  try {
+    return summarizeEmbedding(await api(ctx, "GET", `/api/notebooks/${enc(nbId)}/index-status?auto_start=false`));
+  } catch {
+    return null;
+  }
+}
+
+async function waitSources(ctx, ids, seconds, nbId = null, waitEmbedding = false) {
   const until = Date.now() + seconds * 1000;
   let list = [];
+  let embedding = null;
   for (;;) {
     list = await Promise.all(ids.map((id) => api(ctx, "GET", `/api/sources/${enc(id)}`)));
     const pending = list.filter((s) => BUSY_STATUS.has(s.status));
-    if (!pending.length || Date.now() >= until) break;
-    ctx.progress(`Đang xử lý ${pending.length}/${ids.length} nguồn...`);
+    embedding = waitEmbedding || (!pending.length && nbId) ? await fetchIndexStatus(ctx, nbId) : null;
+    const embedPending = waitEmbedding && embedding && embedding.enabled && !embedding.ready && embedding.phase !== "error";
+    if ((!pending.length && !embedPending) || Date.now() >= until) break;
+    if (pending.length) ctx.progress(`Đang xử lý ${pending.length}/${ids.length} nguồn...`);
+    else if (embedding) ctx.progress(`Đang lập chỉ mục tìm theo ý nghĩa (${embedding.embedded}/${embedding.total} đoạn)...`);
     await sleep(1500);
     if (ctx.signal.aborted) throw new Cancelled();
   }
   return list;
 }
 
-function sourceLines(list, nbTitle) {
+function sourceLines(list, nbTitle, embedding = null) {
   const lines = list.map((s) => {
     const extra = s.status === "ready" ? `${s.page_count ? `${s.page_count} trang, ` : ""}${s.chunk_count} đoạn` : s.error || "";
     const warning = thinWarning(s);
@@ -526,6 +550,10 @@ function sourceLines(list, nbTitle) {
   });
   const busy = list.some((s) => BUSY_STATUS.has(s.status));
   if (busy) lines.push("Một số nguồn vẫn đang xử lý (PDF scan / ảnh / âm thanh có thể lâu): chờ tiếp bằng wait_sources.");
+  if (embedding && embedding.enabled) {
+    const pct = embedding.ratio === null ? 100 : Math.round(embedding.ratio * 100);
+    lines.push(`Tìm kiếm theo ý nghĩa: ${embedding.phase} (${embedding.embedded}/${embedding.total} đoạn, ${pct}%).`);
+  }
   return `Notebook "${nbTitle}":\n${lines.join("\n")}`;
 }
 
@@ -1285,12 +1313,16 @@ const TOOLS = [
         notebook: NOTEBOOK_ARG,
         source_ids: { type: "array", items: { type: "string" }, maxItems: 50 },
         wait_seconds: WAIT_ARG,
+        wait_embedding: {
+          type: "boolean",
+          description: "Also wait until semantic search embeddings finish (up to wait_seconds). Default false.",
+        },
       },
       required: ["notebook"],
       additionalProperties: false,
     },
     annotations: READ,
-    async run({ notebook, source_ids, wait_seconds = 45 }, ctx) {
+    async run({ notebook, source_ids, wait_seconds = 45, wait_embedding = false }, ctx) {
       const nb = await resolveNotebook(ctx, notebook);
       const all = await api(ctx, "GET", `/api/notebooks/${enc(nb.id)}/sources`);
       let ids;
@@ -1302,10 +1334,16 @@ const TOOLS = [
       } else {
         ids = all.filter((s) => BUSY_STATUS.has(s.status)).map((s) => s.id);
       }
-      if (!ids.length) {
-        return { text: `Notebook "${nb.title}": không có nguồn nào đang xử lý.`, data: { notebook_id: nb.id, ok: true, ready: [], processing: [], failed: [] } };
+      const timeout = Math.min(Math.max(Number(wait_seconds) || 0, 0), 120);
+      if (!ids.length && !wait_embedding) {
+        const embedding = await fetchIndexStatus(ctx, nb.id);
+        return {
+          text: `Notebook "${nb.title}": không có nguồn nào đang xử lý.`,
+          data: { notebook_id: nb.id, ok: true, text_ready: true, embedding, ready: [], processing: [], failed: [] },
+        };
       }
-      const list = await waitSources(ctx, ids, Math.min(Math.max(Number(wait_seconds) || 0, 0), 120));
+      const list = await waitSources(ctx, ids, timeout, nb.id, Boolean(wait_embedding));
+      const embedding = await fetchIndexStatus(ctx, nb.id);
       const pick = (fn) => list.filter(fn).map(compactSource);
       const data = {
         notebook_id: nb.id,
@@ -1313,9 +1351,12 @@ const TOOLS = [
         processing: pick((s) => BUSY_STATUS.has(s.status)),
         failed: pick((s) => s.status === "error"),
       };
-      data.ok = !data.processing.length && !data.failed.length;
+      data.text_ready = !data.processing.length && !data.failed.length;
+      data.embedding = embedding;
+      const embedOk = !wait_embedding || !embedding || !embedding.enabled || embedding.ready;
+      data.ok = data.text_ready && embedOk;
       data.counts = { ready: data.ready.length, processing: data.processing.length, failed: data.failed.length };
-      return { text: sourceLines(list, nb.title), data };
+      return { text: sourceLines(list, nb.title, embedding), data };
     },
   },
   {
@@ -2240,4 +2281,4 @@ function installConfig(which, t = plain) {
   return 0;
 }
 
-module.exports = { run, printConfig, installConfig, TOOLS, PROMPTS };
+module.exports = { run, printConfig, installConfig, summarizeEmbedding, TOOLS, PROMPTS };

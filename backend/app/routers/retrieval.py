@@ -109,14 +109,14 @@ def search_all(body: GlobalSearchRequest, db: sqlite3.Connection = Depends(get_d
 
 
 @router.get("/notebooks/{notebook_id}/index-status", response_model=IndexStatus)
-def index_status_endpoint(notebook_id: str, db: sqlite3.Connection = Depends(get_db)):
+def index_status_endpoint(notebook_id: str, auto_start: bool = True, db: sqlite3.Connection = Depends(get_db)):
     """Tiến độ "mã hoá" (chỉ mục tìm theo ý nghĩa) của notebook. Còn đoạn chưa nhúng mà không có lượt
-    nào đang chạy thì khởi động một lượt (tự phục hồi sau khi tải model / khởi động lại)."""
+    nào đang chạy thì khởi động một lượt khi auto_start=True (mặc định)."""
     from ..retrieval.embedding import embed_in_background, index_status
 
     _notebook_or_404(db, notebook_id)
     st = index_status(db, notebook_id)
-    if st["enabled"] and st["phase"] in ("indexing", "downloading"):
+    if auto_start and st["enabled"] and st["phase"] in ("indexing", "downloading"):
         embed_in_background(notebook_id)
     return IndexStatus(**st)
 
