@@ -130,6 +130,40 @@ def _to_chunk(row: sqlite3.Row, score: float = 0.0, scores: dict | None = None) 
     )
 
 
+def _truncate_to_tokens(chunk: RetrievedChunk, max_tokens: int) -> RetrievedChunk | None:
+    """Cắt bớt một đoạn dài hơn ngân sách còn lại để không vượt max_tokens (cập nhật char_end, token_estimate)."""
+    from ..services.chunker import estimate_tokens
+
+    if max_tokens <= 0:
+        return None
+    if chunk.token_estimate <= max_tokens:
+        return chunk
+    text = chunk.content
+    lo, hi = 0, len(text)
+    best = 0
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if estimate_tokens(text[:mid].rstrip()) <= max_tokens:
+            best = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    if best == 0:
+        return None
+    # Ưu tiên cắt ở khoảng trắng nếu còn phần lớn đoạn.
+    if best < len(text):
+        ws = text.rfind(" ", 0, best)
+        if ws >= best * 0.7:
+            best = ws
+    trimmed = text[:best].rstrip()
+    if not trimmed:
+        return None
+    chunk.content = trimmed
+    chunk.char_end = chunk.char_start + len(trimmed)
+    chunk.token_estimate = estimate_tokens(trimmed)
+    return chunk
+
+
 def _trim_overlaps(chunks: list[RetrievedChunk]) -> None:
     """Hai đoạn liền nhau của cùng nguồn: cắt phần chồng lấn khỏi đoạn sau."""
     from ..services.chunker import estimate_tokens
@@ -218,7 +252,13 @@ def _search(
         if row["heading"] and per_section.get(key, 0) >= MAX_PER_SECTION:
             skipped.append((hit, row))  # đã đủ đoạn từ chương này: để dành, ưu tiên chương khác
             continue
-        chosen.append(_to_chunk(row, hit.score, hit.details))
+        chunk = _to_chunk(row, hit.score, hit.details)
+        if not chosen and tokens > max_tokens:
+            chunk = _truncate_to_tokens(chunk, max_tokens)
+            if chunk is None:
+                continue
+            tokens = chunk.token_estimate
+        chosen.append(chunk)
         per_section[key] = per_section.get(key, 0) + 1
         used += tokens
         if len(chosen) >= top_k:
@@ -234,7 +274,9 @@ def _search(
         used += tokens
     chosen.sort(key=lambda c: -c.score)
     if neighbors > 0 and chosen:
-        _add_neighbors(conn, chosen, neighbors, int(max_tokens * NEIGHBOR_BUDGET_SHARE))
+        neighbor_budget = min(max(0, max_tokens - used), int(max_tokens * NEIGHBOR_BUDGET_SHARE))
+        if neighbor_budget > 0:
+            _add_neighbors(conn, chosen, neighbors, neighbor_budget)
         order = {sid: i for i, sid in enumerate(scope.source_ids)}
         chosen.sort(key=lambda c: (order.get(c.source_id, 0), c.position))
     _trim_overlaps(chosen)
@@ -360,7 +402,13 @@ def _leading_chunks(
         tokens = row["token_estimate"] or 0
         if chosen and used + tokens > max_tokens:
             break
-        chosen.append(_to_chunk(row))
+        chunk = _to_chunk(row)
+        if not chosen and tokens > max_tokens:
+            chunk = _truncate_to_tokens(chunk, max_tokens)
+            if chunk is None:
+                break
+            tokens = chunk.token_estimate
+        chosen.append(chunk)
         used += tokens
         if len(chosen) >= top_k:
             break
