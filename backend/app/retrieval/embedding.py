@@ -684,8 +684,12 @@ def _embed_once(notebook_id: str, given: Embedder | LocalEmbedder | None, max_ch
             _failures[notebook_id] = (time.monotonic(), exc.message, AUTH_COOLDOWN if exc.auth else FAIL_COOLDOWN)
     except (LocalEmbedError, OnnxError, httpx.HTTPError) as exc:
         log.warning("Nhúng vector chưa xong (%d đoạn đã nhúng): %s", done, exc)
-    except Exception:  # noqa: BLE001
+        with _lock:
+            _failures[notebook_id] = (time.monotonic(), str(exc) or exc.__class__.__name__, FAIL_COOLDOWN)
+    except Exception as exc:  # noqa: BLE001
         log.exception("Lỗi khi nhúng vector")
+        with _lock:
+            _failures[notebook_id] = (time.monotonic(), str(exc) or exc.__class__.__name__, FAIL_COOLDOWN)
     finally:
         conn.close()
     if done and embedder is not None:
