@@ -122,19 +122,68 @@ export type SlideLayout = "section" | "cards" | "stats" | "steps" | "statement" 
 const ITEM_BULLET = /^(\s*)[-*+•]\s+(.*)$/;
 const ITEM_NUMBER = /^(\s*)(\d{1,3}[.)])\s+(.*)$/;
 const ITEM_HEAD = /^\s{0,3}#{3,6}\s+(.*?)(?:\s+#+)?\s*$/;
-const CITES = /\s*\[\s*\d{1,3}(?:\s*(?:[,;]|[-–])\s*\d{1,3})*\s*\](?!\()/g;
+const CITES = /(\s*)\[(\s*\d{1,3}(?:\s*(?:[,;]|[-–])\s*\d{1,3})*\s*)\](?!\()/g;
+const MATH_BEFORE = /(?:[∈=≤≥<>]|\b(?:khoảng|đoạn|miền|interval|range))\s*$/i;
 const LEAD = /^\s*\*\*([^*\n]{1,90}?)\*\*\s*(?:[:：—–-]\s*)?(.*)$/;
 
-/** Bỏ trích dẫn [n] khỏi chữ trên slide (bản .pptx gom nguồn vào trang cuối) -> [chữ, các số đã trích]. */
-export function stripCites(text: string): [string, number[]] {
+function parseCiteNumbers(inner: string): number[] | null {
   const nums: number[] = [];
-  const clean = text.replace(CITES, (m) => {
-    for (const part of m.matchAll(/(\d{1,3})\s*[-–]\s*(\d{1,3})|(\d{1,3})/g)) {
-      if (part[3]) nums.push(Number(part[3]));
-      else for (let n = Number(part[1]); n <= Number(part[2]) && n - Number(part[1]) <= 20; n++) nums.push(n);
+  for (const item of inner.split(/[,;]/)) {
+    const part = item.trim().match(/^(\d{1,3})\s*[-–]\s*(\d{1,3})$|^(\d{1,3})$/);
+    if (!part) return null;
+    if (part[3]) nums.push(Number(part[3]));
+    else {
+      const a = Number(part[1]);
+      const b = Number(part[2]);
+      if (b < a || b - a > 20) return null;
+      for (let n = a; n <= b; n++) nums.push(n);
     }
+  }
+  return nums;
+}
+
+function stripCitesProse(prose: string, nums: number[], valid?: Set<number>): string {
+  return prose.replace(CITES, (m, space: string, inner: string, offset: number) => {
+    const bracket = offset + space.length;
+    if (MATH_BEFORE.test(prose.slice(Math.max(0, bracket - 16), bracket))) return m;
+    const parsed = parseCiteNumbers(inner);
+    if (!parsed) return m;
+    const group = (inner.match(/\d{1,3}/g)?.length ?? 0) > 1;
+    if (group && valid && !parsed.every((n) => valid.has(n))) return m;
+    nums.push(...parsed);
     return "";
   });
+}
+
+/** Bỏ trích dẫn [n] khỏi chữ trên slide (bản .pptx gom nguồn vào trang cuối) -> [chữ, các số đã trích]. */
+export function stripCites(text: string, valid?: Set<number>): [string, number[]] {
+  const nums: number[] = [];
+  let clean = "";
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === "`" && (i === 0 || text[i - 1] !== "\\")) {
+      let j = i;
+      while (j < text.length && text[j] === "`") j++;
+      const ticks = text.slice(i, j);
+      let close = text.indexOf(ticks, j);
+      while (close !== -1 && (text[close - 1] === "`" || text[close + ticks.length] === "`")) {
+        close = text.indexOf(ticks, close + 1);
+      }
+      if (close !== -1) {
+        const end = close + ticks.length;
+        clean += text.slice(i, end);
+        i = end;
+        continue;
+      }
+      clean += ticks;
+      i = j;
+      continue;
+    }
+    const next = text.indexOf("`", i);
+    const chunk = next === -1 ? text.slice(i) : text.slice(i, next);
+    clean += stripCitesProse(chunk, nums, valid);
+    i = next === -1 ? text.length : next;
+  }
   return [clean.replace(/\s+/g, " ").trim(), nums];
 }
 

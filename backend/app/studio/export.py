@@ -15,6 +15,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from ..chat.citations import _CITE, _MATH_BEFORE, _numbers
 from ..services.langdetect import detect
 from ..services.textcut import cut_text
 from .mdblocks import display_width, parse_blocks, plain, strip_title
@@ -146,17 +147,78 @@ LOCALES = {"vi": "vi-VN", "en": "en-US", "fr": "fr-FR", "zh": "zh-CN", "es": "es
 TITLED_KINDS = ("report", "presentation")
 
 # [n] trích dẫn còn lại trong bài nhưng nguồn đã bị xoá -> bỏ khỏi bản xuất.
-_CITE = re.compile(r"\[(\s*\d{1,3}(?:\s*(?:[,;]|[-–])\s*\d{1,3})*\s*)\](?!\()")
-
 _CITE_SPACED = re.compile(r"([ \t]*)" + _CITE.pattern)
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
-def _drop_dangling(content: str, valid: set[int]) -> str:
+
+def _drop_dangling_prose(prose: str, valid: set[int]) -> str:
     def repl(m: re.Match) -> str:
-        nums = [int(x) for x in re.findall(r"\d{1,3}", m.group(2))]
+        bracket = m.start(2) - 1
+        if _MATH_BEFORE.search(prose[max(0, bracket - 16):bracket]):
+            return m.group(0)
+        nums = _numbers(m.group(2))
+        if nums is None:
+            return m.group(0)
+        group = len(re.findall(r"\d{1,3}", m.group(2))) > 1
+        if group and not all(n in valid for n in nums):
+            return m.group(0)
         keep = [n for n in nums if n in valid]
         # Bỏ hết thì bỏ luôn khoảng trắng trước cụm: "ý [3]." -> "ý." (không còn "ý .").
         return m.group(1) + "".join(f"[{n}]" for n in keep) if keep else ""
-    return _CITE_SPACED.sub(repl, content)
+    return _CITE_SPACED.sub(repl, prose)
+
+
+def _drop_dangling_line(line: str, valid: set[int]) -> str:
+    if "[" not in line:
+        return line
+    out: list[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        if line[i] == "`" and (i == 0 or line[i - 1] != "\\"):
+            j = i
+            while j < n and line[j] == "`":
+                j += 1
+            ticks = line[i:j]
+            close = line.find(ticks, j)
+            while close != -1 and (line[close - 1] == "`" or (close + len(ticks) < n and line[close + len(ticks)] == "`")):
+                close = line.find(ticks, close + 1)
+            if close != -1:
+                end = close + len(ticks)
+                out.append(line[i:end])
+                i = end
+                continue
+            out.append(ticks)
+            i = j
+            continue
+        next_bt = line.find("`", i)
+        chunk = line[i:] if next_bt == -1 else line[i:next_bt]
+        out.append(_drop_dangling_prose(chunk, valid))
+        i = n if next_bt == -1 else next_bt
+    return "".join(out)
+
+
+def _drop_dangling(content: str, valid: set[int]) -> str:
+    if not valid or "[" not in content:
+        return content
+    out: list[str] = []
+    fence_char = ""
+    fence_len = 0
+    for line in content.splitlines(keepends=True):
+        m = _FENCE.match(line)
+        if fence_char:
+            out.append(line)
+            if m and m.group(1)[0] == fence_char and len(m.group(1)) >= fence_len and line[m.end():].strip() == "":
+                fence_char = ""
+                fence_len = 0
+            continue
+        if m:
+            fence_char = m.group(1)[0]
+            fence_len = len(m.group(1))
+            out.append(line)
+            continue
+        out.append(_drop_dangling_line(line, valid))
+    return "".join(out)
 
 def export_lang(note: dict, setting: str | None = None) -> str:
     """Ngôn ngữ khung file xuất: ngôn ngữ Studio đã viết (meta "lang") -> ngôn ngữ đoán từ nội dung ghi chú ->
