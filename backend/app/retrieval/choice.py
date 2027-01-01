@@ -182,6 +182,10 @@ def from_vector_key(vkey: str, env: Mapping[str, str] | None = None,
     emb = make(f"{provider}:{model}", env, off)
     if emb is None or emb.key == vkey:
         return emb
+    if isinstance(emb, OnnxEmbedder):
+        if dim != emb.dim:
+            return None
+        return replace(emb, tag=tag)
     return replace(emb, dim=dim, tag=tag)  # type: ignore[type-var]
 
 
