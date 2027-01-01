@@ -147,11 +147,11 @@
       "default_reasoning": "low",
       "streaming": true,
       "price": {
-        "input": 0.75,
-        "output": 3.75,
-        "cached_input": 0.075
+        "input": 1.5,
+        "output": 7.5,
+        "cached_input": 0.15
       },
-      "price_note": "$0.75 / $3.75 mỗi 1M token (tăng lên $1.50 / $7.50 từ 01/01/2027)",
+      "price_note": "$1.50 / $7.50 mỗi 1M token (áp dụng từ 01/01/2027)",
       "vision": true
     },
     {
@@ -170,11 +170,11 @@
       "default_reasoning": "low",
       "streaming": true,
       "price": {
-        "input": 0.75,
-        "output": 3.75,
-        "cached_input": 0.075
+        "input": 1.5,
+        "output": 7.5,
+        "cached_input": 0.15
       },
-      "price_note": "$0.75 / $3.75 mỗi 1M token (tăng lên $1.50 / $7.50 từ 01/01/2027)",
+      "price_note": "$1.50 / $7.50 mỗi 1M token (áp dụng từ 01/01/2027)",
       "vision": true
     },
     {
@@ -324,11 +324,11 @@
       },
       "streaming": true,
       "price": {
-        "input": 0.75,
-        "output": 3.75,
-        "cached_input": 0.075
+        "input": 1.5,
+        "output": 7.5,
+        "cached_input": 0.15
       },
-      "price_note": "$0.75 / $3.75 mỗi 1M token (tăng lên $1.50 / $7.50 từ 01/01/2027) (chuyển sang Gemini 3.8 Flash từ 01/12/2026)",
+      "price_note": "$1.50 / $7.50 mỗi 1M token (áp dụng từ 01/01/2027) (chuyển sang Gemini 3.8 Flash từ 01/12/2026)",
       "vision": true
     },
     {
