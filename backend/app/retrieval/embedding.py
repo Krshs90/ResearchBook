@@ -815,6 +815,10 @@ class EmbeddingRetriever:
             log.warning("Không nhúng được câu hỏi, chỉ dùng từ khoá: %s", exc)
             self.skipped = "model_error"
             return []
+        except Exception as exc:  # noqa: BLE001 - lỗi ONNX Runtime / bộ nhớ -> quay về tìm theo từ khoá
+            log.warning("Lỗi khi nhúng câu hỏi, chỉ dùng từ khoá: %s", exc)
+            self.skipped = "model_error"
+            return []
         if not local:
             self._record(scope.notebook_id)
         scored = _cosine_scores(qv, rows)
