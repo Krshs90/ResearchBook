@@ -146,13 +146,13 @@ LOCALES = {"vi": "vi-VN", "en": "en-US", "fr": "fr-FR", "zh": "zh-CN", "es": "es
 TITLED_KINDS = ("report", "presentation")
 
 # [n] trích dẫn còn lại trong bài nhưng nguồn đã bị xoá -> bỏ khỏi bản xuất.
-_CITE = re.compile(r"\[(\s*\d{1,3}(?:\s*(?:[,;]|[-–])\s*\d{1,3})*\s*)\](?!\()")
+_CITE = re.compile(r"\[(\s*\d{1,5}(?:\s*(?:[,;]|[-–])\s*\d{1,5})*\s*)\](?!\()")
 
 _CITE_SPACED = re.compile(r"([ \t]*)" + _CITE.pattern)
 
 def _drop_dangling(content: str, valid: set[int]) -> str:
     def repl(m: re.Match) -> str:
-        nums = [int(x) for x in re.findall(r"\d{1,3}", m.group(2))]
+        nums = [int(x) for x in re.findall(r"\d{1,5}", m.group(2))]
         keep = [n for n in nums if n in valid]
         # Bỏ hết thì bỏ luôn khoảng trắng trước cụm: "ý [3]." -> "ý." (không còn "ý .").
         return m.group(1) + "".join(f"[{n}]" for n in keep) if keep else ""

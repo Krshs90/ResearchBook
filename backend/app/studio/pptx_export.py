@@ -141,8 +141,8 @@ class Deck:
     cover_notes: list[str] = field(default_factory=list)
 
 
-_CITE = re.compile(r"\s*\[(\s*\d{1,3}(?:\s*(?:[,;]|[-–])\s*\d{1,3})*\s*)\](?!\()")
-_PART = re.compile(r"(\d{1,3})\s*[-–]\s*(\d{1,3})|(\d{1,3})")
+_CITE = re.compile(r"\s*\[(\s*\d{1,5}(?:\s*(?:[,;]|[-–])\s*\d{1,5})*\s*)\](?!\()")
+_PART = re.compile(r"(\d{1,5})\s*[-–]\s*(\d{1,5})|(\d{1,5})")
 _HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 _BULLET = re.compile(r"^(\s*)[-*+•]\s+(.*)$")
 _NUMBER = re.compile(r"^(\s*)(\d{1,3}[.)])\s+(.*)$")

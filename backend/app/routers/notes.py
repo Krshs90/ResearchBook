@@ -27,7 +27,7 @@ from ..studio.export import ascii_filename, export_lang, note_to_markdown, note_
 router = APIRouter(tags=["notes"])
 
 _COLS = "id, notebook_id, kind, title, content, citations, message_id, meta, created_at, updated_at"
-_CITE = re.compile(r"\[\d{1,3}(?:\s*[,;–-]\s*\d{1,3})*\]")
+_CITE = re.compile(r"\[\d{1,5}(?:\s*[,;–-]\s*\d{1,5})*\]")
 _MD = re.compile(r"</?(?:u|ins|s|del|strike)>|[#*_`>|~]+", re.I)
 
 
