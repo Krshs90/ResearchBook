@@ -116,11 +116,32 @@ const TEXT_DOWNLOADS: { format: NoteExportFormat; label: string; hint: string }[
   { format: "docx", label: "Word (.docx)", hint: N("Mở bằng Word, Google Docs, LibreOffice") },
 ];
 
-function NoteDownload({ note }: { note: Note }) {
+function NoteDownload({
+  note,
+  dirty = false,
+  onSave,
+}: {
+  note: Note;
+  dirty?: boolean;
+  onSave?: () => Promise<boolean>;
+}) {
+  const triggerDownload = async (format: "md" | "txt" | "docx" | "pptx") => {
+    if (dirty && onSave) {
+      const saveFirst = await askConfirm({
+        title: t("Lưu thay đổi trước khi tải?"),
+        message: t("Ghi chú đang có thay đổi chưa lưu. Lưu trước để tệp tải về có nội dung mới nhất."),
+        confirmLabel: t("Lưu và tải về"),
+      });
+      if (!saveFirst) return;
+      const saved = await onSave();
+      if (!saved) return;
+    }
+    downloadNote(note.id, format);
+  };
   if (note.kind === "quiz") return null;
   if (note.kind === "presentation") {
     return (
-      <IconButton label={t("Tải về PowerPoint (.pptx)")} onClick={() => downloadNote(note.id, "pptx")}>
+      <IconButton label={t("Tải về PowerPoint (.pptx)")} onClick={() => void triggerDownload("pptx")}>
         <Download className="size-4" />
       </IconButton>
     );
@@ -145,7 +166,7 @@ function NoteDownload({ note }: { note: Note }) {
               role="menuitem"
               onClick={() => {
                 close();
-                downloadNote(note.id, d.format);
+                void triggerDownload(d.format);
               }}
               className="flex w-full cursor-pointer flex-col items-start rounded-lg px-2.5 py-1.5 text-left transition hover:bg-subtle"
             >
@@ -608,8 +629,11 @@ function NoteEditor({
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
-  const save = async () => {
-    if (!title.trim()) return toast(t("Tiêu đề không được để trống"), "error");
+  const save = async (): Promise<boolean> => {
+    if (!title.trim()) {
+      toast(t("Tiêu đề không được để trống"), "error");
+      return false;
+    }
     setSaving(true);
     try {
       await api.updateNote(note.id, { title, content });
@@ -617,8 +641,10 @@ function NoteEditor({
       onSaved();
       setEditing(false);
       toast(t("Đã lưu ghi chú"));
+      return true;
     } catch (e) {
       toast((e as Error).message, "error");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -663,7 +689,7 @@ function NoteEditor({
             </IconButton>
           </span>
         )}
-        <NoteDownload note={note} />
+        <NoteDownload note={note} dirty={dirty} onSave={save} />
         <IconButton
           label={t("Xoá ghi chú")}
           onClick={async () => {
