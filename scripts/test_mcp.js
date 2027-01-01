@@ -485,7 +485,7 @@ async function main() {
     fs.mkdirSync(claudeDataDir, { recursive: true });
     const legacyDesktop = path.join(appData, "Claude", "claude_desktop_config.json");
     const packagedDesktop = path.join(claudeDataDir, "claude_desktop_config.json");
-    const { claudeDesktopFile } = require(path.join(ROOT, "bin", "mcp.js"));
+    const { claudeDesktopFile } = require(path.resolve(__dirname, "..", "bin", "mcp.js"));
     check("claude-desktop Windows: ưu tiên Claude-Data\claude_*, quay về APPDATA\Claude", () => {
       assert.strictEqual(claudeDesktopFile(home, "win32", { APPDATA: appData, LOCALAPPDATA: localAppData }), packagedDesktop);
       const emptyLocal = path.join(home, "empty-local");
