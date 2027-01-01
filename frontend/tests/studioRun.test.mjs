@@ -6,7 +6,8 @@ import test from "node:test";
 const STUBS = {
   react: `
     const h = globalThis.studioTest;
-    export const useState = (init) => [h.state ?? init, (v) => { h.state = typeof v === "function" ? v(h.state) : v; }];
+    export const useState = (init) => [h.state ?? (typeof init === "function" ? init() : init), (v) => { h.state = typeof v === "function" ? v(h.state) : v; }];
+    export const useEffect = (fn) => { fn(); };
     export const useRef = (current) => (h.ref ??= { current });
     export const useCallback = (fn) => fn;`,
   "@tanstack/react-query": "export const useQueryClient = () => ({ invalidateQueries: async () => {} });",
@@ -53,7 +54,9 @@ function stream(signal) {
   };
 }
 
+let nextNb = 0;
 async function setup() {
+  const nbId = `nb-${++nextNb}`;
   const streams = [];
   globalThis.studioTest = {
     state: null,
@@ -64,7 +67,7 @@ async function setup() {
     },
   };
   const { useStudioRun } = await import("../src/components/studio/useStudioRun.ts");
-  return { streams, hook: () => useStudioRun("nb") };
+  return { streams, hook: () => useStudioRun(nbId) };
 }
 
 test("a superseded run never changes the status of the new one", async () => {
