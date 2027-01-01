@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../../api/client";
 import { keys } from "../../api/hooks";
@@ -33,11 +33,41 @@ export interface StudioRun {
   error: { code: string; message: string; retry: boolean; alternatives: Alternative[] } | null;
 }
 
-/** Chạy một tác vụ Studio qua SSE; mỗi lúc chỉ một tác vụ. */
+type StudioEntry = {
+  run: StudioRun | null;
+  controller: AbortController | null;
+  listeners: Set<(run: StudioRun | null) => void>;
+};
+
+const studioRuns = new Map<string, StudioEntry>();
+
+function getStudioEntry(notebookId: string): StudioEntry {
+  let entry = studioRuns.get(notebookId);
+  if (!entry) {
+    entry = { run: null, controller: null, listeners: new Set() };
+    studioRuns.set(notebookId, entry);
+  }
+  return entry;
+}
+
+function publishStudio(entry: StudioEntry, next: StudioRun | null) {
+  entry.run = next;
+  for (const fn of entry.listeners) fn(next);
+}
+
+/** Chạy một tác vụ Studio qua SSE; giữ trạng thái theo từng sổ tay ngoài component để đổi trang không mất tiến trình / nút Dừng. */
 export function useStudioRun(notebookId: string) {
   const qc = useQueryClient();
-  const [run, setRun] = useState<StudioRun | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
+  const [run, setRun] = useState<StudioRun | null>(() => getStudioEntry(notebookId).run);
+
+  useEffect(() => {
+    const entry = getStudioEntry(notebookId);
+    setRun(entry.run);
+    entry.listeners.add(setRun);
+    return () => {
+      entry.listeners.delete(setRun);
+    };
+  }, [notebookId]);
 
   const start = useCallback(
     async (
@@ -47,15 +77,16 @@ export function useStudioRun(notebookId: string) {
       reasoning: ReasoningLevel | null,
       options: StudioOptions = {},
     ) => {
-      abortRef.current?.abort();
+      const entry = getStudioEntry(notebookId);
+      entry.controller?.abort();
       const controller = new AbortController();
-      abortRef.current = controller;
-      const isCurrent = () => abortRef.current === controller;
+      entry.controller = controller;
+      const isCurrent = () => entry.controller === controller;
       const patch = (p: Partial<StudioRun>) => {
-        if (!isCurrent()) return;
-        setRun((cur) => (cur ? { ...cur, ...p } : cur));
+        if (!isCurrent() || !entry.run) return;
+        publishStudio(entry, { ...entry.run, ...p });
       };
-      setRun({
+      publishStudio(entry, {
         runId: Date.now(), task, title, options, modelLabel: null, reasoning, strategy: null, parts: 0, stage: "connecting",
         progress: null, quizDone: 0, citations: null, usage: null, status: "running", noteId: null, error: null,
       });
@@ -144,7 +175,7 @@ export function useStudioRun(notebookId: string) {
         patch({ status: "error", error: { code: "request", message, retry: false, alternatives: [] } });
       } finally {
         if (isCurrent()) {
-          abortRef.current = null;
+          entry.controller = null;
           await qc.invalidateQueries({ queryKey: keys.notes(notebookId) });
         }
       }
@@ -152,7 +183,7 @@ export function useStudioRun(notebookId: string) {
     [notebookId, qc],
   );
 
-  const stop = useCallback(() => abortRef.current?.abort(), []);
-  const clear = useCallback(() => setRun(null), []);
+  const stop = useCallback(() => getStudioEntry(notebookId).controller?.abort(), [notebookId]);
+  const clear = useCallback(() => publishStudio(getStudioEntry(notebookId), null), [notebookId]);
   return { run, start, stop, clear, busy: run?.status === "running" };
 }
