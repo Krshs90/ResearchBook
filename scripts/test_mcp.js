@@ -480,8 +480,19 @@ async function main() {
     const appData = process.platform === "win32"
       ? homeEnv.APPDATA
       : path.join(home, ...(process.platform === "darwin" ? ["Library", "Application Support"] : [".config"]));
+    const localAppData = path.join(home, "AppData", "Local");
+    const claudeDataDir = path.join(localAppData, "Claude-Data", "claude_pzs8sxrjxfjjc");
+    fs.mkdirSync(claudeDataDir, { recursive: true });
+    const legacyDesktop = path.join(appData, "Claude", "claude_desktop_config.json");
+    const packagedDesktop = path.join(claudeDataDir, "claude_desktop_config.json");
+    const { claudeDesktopFile } = require(path.join(ROOT, "bin", "mcp.js"));
+    check("claude-desktop Windows: ưu tiên Claude-Data\claude_*, quay về APPDATA\Claude", () => {
+      assert.strictEqual(claudeDesktopFile(home, "win32", { APPDATA: appData, LOCALAPPDATA: localAppData }), packagedDesktop);
+      const emptyLocal = path.join(home, "empty-local");
+      assert.strictEqual(claudeDesktopFile(home, "win32", { APPDATA: appData, LOCALAPPDATA: emptyLocal }), legacyDesktop);
+    });
     const added = [
-      ["claude-desktop", path.join(appData, "Claude", "claude_desktop_config.json"), "mcpServers", { cwd: "/lam-viec" }],
+      ["claude-desktop", process.platform === "win32" ? packagedDesktop : legacyDesktop, "mcpServers", { cwd: "/lam-viec" }],
       ["cursor", cursorFile, "mcpServers", { disabled: true, autoApprove: ["list_notebooks"], envFile: ".env" }],
       ["antigravity", agNew, "mcpServers", { disabledTools: ["delete_source"], disabled: false }],
       ["vscode", path.join(appData, "Code", "User", "mcp.json"), "servers", { envFile: ".env", dev: { watch: "*.js" }, cwd: "/lam-viec" }],

@@ -769,6 +769,7 @@
  "Mở tệp {file}, dán đoạn dưới đây rồi mở lại ứng dụng.": "Abre {file}, pega el texto de abajo y reinicia la aplicación.",
  "Mở từ điện thoại": "Acceso desde el móvil",
  "Mở {app} mới rồi gõ /mcp, researchbook hiện trong danh sách": "Abrir una sesión nueva de {app} y escribir /mcp: researchbook aparece en la lista",
+ "Mở {menu} trong Claude Desktop, dán đoạn dưới đây rồi mở lại ứng dụng.": "Abre {menu} en Claude Desktop, pega el fragmento de abajo y reinicia la aplicación.",
  "Mở được cả khi không có mạng. Đây là lựa chọn mặc định.": "Funciona incluso sin conexión. Es la opción predeterminada.",
  "Mục cài đặt": "Secciones de ajustes",
  "Mục tiêu, thuật ngữ, câu hỏi ôn & đáp án": "Objetivos, términos clave, preguntas de repaso y respuestas",
