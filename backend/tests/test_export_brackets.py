@@ -22,7 +22,7 @@ def test_drop_dangling_preserves_code_math_and_non_citation_brackets():
     assert "Ý đã xoá." in out
 
 
-def test_drop_dangling_noop_when_note_has_no_citations():
+def test_drop_dangling_preserves_reference_list_when_no_citations():
     refs = "[1] Nguyễn Văn An (2021) — Nghiên cứu mẫu."
     assert _drop_dangling(refs, set()) == refs
     note = {
@@ -36,3 +36,6 @@ def test_drop_dangling_noop_when_note_has_no_citations():
     }
     assert refs in note_to_markdown(note)
     assert refs in export_doc(note).body
+    # Inline dangling citations are still removed even after deleting all sources.
+    assert _drop_dangling("- Ý [1]", set()) == "- Ý"
+    assert _drop_dangling("Nội dung **đậm** [9].", set()) == "Nội dung **đậm**."

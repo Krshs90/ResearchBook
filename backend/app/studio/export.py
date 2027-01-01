@@ -151,7 +151,13 @@ _CITE_SPACED = re.compile(r"([ \t]*)" + _CITE.pattern)
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 
+_REF_LINE = re.compile(r"^\s*\[\d{1,3}\]\s+\S")
+
+
 def _drop_dangling_prose(prose: str, valid: set[int]) -> str:
+    if not valid and _REF_LINE.match(prose):
+        return prose
+
     def repl(m: re.Match) -> str:
         bracket = m.start(2) - 1
         if _MATH_BEFORE.search(prose[max(0, bracket - 16):bracket]):
@@ -199,7 +205,7 @@ def _drop_dangling_line(line: str, valid: set[int]) -> str:
 
 
 def _drop_dangling(content: str, valid: set[int]) -> str:
-    if not valid or "[" not in content:
+    if "[" not in content:
         return content
     out: list[str] = []
     fence_char = ""
