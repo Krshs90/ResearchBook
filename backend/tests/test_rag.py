@@ -86,9 +86,10 @@ def test_neighbor_chunks_give_continuous_context(db, client):
     try:
         insert_source(db, nid, "Truyện", _novel(6))
         # focus_tokens=0: tắt "đọc trọn chương" (câu hỏi gọi đúng tên chương 3) để chỉ thử phần đoạn kề.
-        base = retrieve(db, nid, "chương 3", mode="search", top_k=2, retrievers=[LexicalRetriever()], focus_tokens=0)
-        wide = retrieve(db, nid, "chương 3", mode="search", top_k=2, retrievers=[LexicalRetriever()], neighbors=1,
+        base = retrieve(db, nid, "chương 3", mode="search", top_k=2, max_tokens=3000, retrievers=[LexicalRetriever()],
                         focus_tokens=0)
+        wide = retrieve(db, nid, "chương 3", mode="search", top_k=2, max_tokens=3000, retrievers=[LexicalRetriever()],
+                        neighbors=1, focus_tokens=0)
         assert len(wide.chunks) > len(base.chunks)
         positions = {(c.source_id, c.position) for c in wide.chunks}
         for c in base.chunks:  # có đoạn liền trước hoặc liền sau của mỗi đoạn liên quan
