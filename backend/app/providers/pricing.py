@@ -3,7 +3,9 @@
 models.json, mỗi model có thể có:
     "price": {"input": 2.0, "output": 10.0, "cached_input": 0.2,
               "long_context_threshold": 100000,       (tuỳ chọn) prompt dài hơn mức này...
-              "long_input": 0.5, "long_output": 2.5}   (...thì tính theo giá này)
+              "long_input": 0.5, "long_output": 2.5,   (...thì tính theo giá này)
+              "changes": [{"from": "2027-01-12", "cache_write": 2.5}]}   (tuỳ chọn) giá mới từ một ngày:
+                                                        chỉ ghi các giá thay đổi, còn lại giữ như trước
 
 - Token suy luận (thinking) tính theo giá output (cả 3 hãng đều vậy và đã gộp trong
   output_tokens mà ResearchBook nhận về).
@@ -16,6 +18,7 @@ Giá là do bạn ghi trong models.json; hãng có thể đổi giá, hãy đố
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -24,6 +27,10 @@ from ..i18n import N_
 from .errors import Msg
 
 PER = 1_000_000
+
+
+def _today() -> dt.date:
+    return dt.date.today()
 
 
 @dataclass(frozen=True)
@@ -37,9 +44,21 @@ class Price:
     long_output: float | None = None
     long_cached_input: float | None = None
     long_cache_write: float | None = None
+    # Giá mới theo ngày bắt đầu áp dụng, xếp từ sớm đến muộn. Luôn đọc giá qua on().
+    changes: tuple[tuple[dt.date, Price], ...] = ()
+
+    def on(self, day: dt.date | None = None) -> Price:
+        """Giá áp dụng trong một ngày (mặc định: hôm nay)."""
+        day = day or _today()
+        current = self
+        for start, price in self.changes:
+            if start <= day:
+                current = price
+        return current
 
     def as_dict(self) -> dict[str, Any]:
-        return {k: v for k, v in self.__dict__.items() if v is not None}
+        """Giá hôm nay."""
+        return {k: v for k, v in self.on().__dict__.items() if v is not None and k != "changes"}
 
 
 def parse_price(raw: Any) -> tuple[Price | None, str | None]:
@@ -49,40 +68,69 @@ def parse_price(raw: Any) -> tuple[Price | None, str | None]:
     if not isinstance(raw, Mapping):
         # Giữ "{" "}" của ví dụ JSON nguyên văn: đưa vào bằng biến.
         return None, Msg(N_('"price" phải là object {example}'), example='{"input": ..., "output": ...}')
-
-    def num(key: str, required: bool = False) -> float | None:
-        v = raw.get(key)
-        if v is None:
-            if required:
-                raise ValueError(Msg(N_('"{field}" là bắt buộc'), field=f"price.{key}"))
-            return None
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
-            raise ValueError(Msg(N_('"{field}" phải là số >= 0 (USD / 1 triệu token)'), field=f"price.{key}"))
-        return float(v)
-
     try:
-        threshold = raw.get("long_context_threshold")
-        if threshold is not None and (isinstance(threshold, bool) or not isinstance(threshold, int) or threshold <= 0):
-            raise ValueError(Msg(N_('"{field}" phải là số nguyên dương'), field="price.long_context_threshold"))
-        return Price(
-            input=num("input", True),  # type: ignore[arg-type]
-            output=num("output", True),  # type: ignore[arg-type]
-            cached_input=num("cached_input"),
-            cache_write=num("cache_write"),
-            long_context_threshold=threshold,
-            long_input=num("long_input"),
-            long_output=num("long_output"),
-            long_cached_input=num("long_cached_input"),
-            long_cache_write=num("long_cache_write"),
-        ), None
+        return _parse(raw), None
     except ValueError as exc:
         return None, exc.args[0] if exc.args and isinstance(exc.args[0], Msg) else str(exc)
 
 
+def _parse(raw: Mapping[str, Any], where: str = "price") -> Price:
+    def num(key: str, required: bool = False) -> float | None:
+        v = raw.get(key)
+        if v is None:
+            if required:
+                raise ValueError(Msg(N_('"{field}" là bắt buộc'), field=f"{where}.{key}"))
+            return None
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
+            raise ValueError(Msg(N_('"{field}" phải là số >= 0 (USD / 1 triệu token)'), field=f"{where}.{key}"))
+        return float(v)
+
+    threshold = raw.get("long_context_threshold")
+    if threshold is not None and (isinstance(threshold, bool) or not isinstance(threshold, int) or threshold <= 0):
+        raise ValueError(Msg(N_('"{field}" phải là số nguyên dương'), field=f"{where}.long_context_threshold"))
+    return Price(
+        input=num("input", True),  # type: ignore[arg-type]
+        output=num("output", True),  # type: ignore[arg-type]
+        cached_input=num("cached_input"),
+        cache_write=num("cache_write"),
+        long_context_threshold=threshold,
+        long_input=num("long_input"),
+        long_output=num("long_output"),
+        long_cached_input=num("long_cached_input"),
+        long_cache_write=num("long_cache_write"),
+        changes=_parse_changes(raw, where),
+    )
+
+
+def _parse_changes(raw: Mapping[str, Any], where: str) -> tuple[tuple[dt.date, Price], ...]:
+    items = raw.get("changes")
+    if items is None:
+        return ()
+    if not isinstance(items, list) or not all(isinstance(x, Mapping) for x in items):
+        raise ValueError(Msg(N_('"{field}" phải là danh sách {example}'), field=f"{where}.changes",
+                             example='[{"from": "2027-01-12", "input": ...}]'))
+    dated: list[tuple[dt.date, str, Mapping[str, Any]]] = []
+    for i, item in enumerate(items):
+        name = f"{where}.changes[{i}]"
+        try:
+            dated.append((dt.date.fromisoformat(item["from"]), name, item))
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(Msg(N_('"{field}" phải là ngày dạng YYYY-MM-DD'), field=f"{name}.from")) from None
+    out: list[tuple[dt.date, Price]] = []
+    merged = {k: v for k, v in raw.items() if k != "changes"}
+    for start, name, item in sorted(dated, key=lambda x: x[0]):
+        merged = {**merged, **{k: v for k, v in item.items() if k not in ("from", "changes")}}
+        out.append((start, _parse(merged, name)))
+    return tuple(out)
+
+
 def estimate_cost(price: Price | None, input_tokens: int, output_tokens: int,
-                  cached_input_tokens: int = 0, cache_write_tokens: int = 0) -> float | None:
+                  cached_input_tokens: int = 0, cache_write_tokens: int = 0,
+                  day: dt.date | None = None) -> float | None:
+    """Chi phí theo giá của ngày `day` (mặc định: hôm nay)."""
     if price is None:
         return None
+    price = price.on(day)
     long = price.long_context_threshold is not None and input_tokens > price.long_context_threshold
     in_rate = price.long_input if long and price.long_input is not None else price.input
     out_rate = price.long_output if long and price.long_output is not None else price.output

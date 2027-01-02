@@ -33,6 +33,7 @@ _STATUS_CODES = {
     "FAILED_PRECONDITION": "permission",
 }
 _RETRY_DELAY = re.compile(r"^(\d+(?:\.\d+)?)s$")
+CACHE_MIN_TOKENS = 4096  # prompt ngắn hơn không được cache (aistudio.google.com/docs/caching)
 
 
 class GeminiProvider(HTTPProvider):
@@ -127,6 +128,16 @@ class GeminiProvider(HTTPProvider):
         if finish in _BLOCKED:
             raise self.abort("refused", model, detail=f"finishReason={finish}")
         yield StreamEvent.make_usage(usage, "length" if finish == "MAX_TOKENS" else "stop")
+
+    def complete_usage(self, usage: Usage, model: ModelInfo) -> None:
+        """Ước tính số token ghi cache: Gemini 4 tính tiền phần này (từ 12/01/2027) nhưng API không báo số token.
+
+        Theo tài liệu, mặc định mọi phần đầu vào đủ điều kiện đều được ghi vào cache, nên coi phần chưa đọc
+        từ cache là phần ghi (mức cao nhất có thể). Model chưa có giá cache_write thì không ước tính."""
+        price = model.price.on() if model.price else None
+        if price is None or price.cache_write is None or usage.input_tokens < CACHE_MIN_TOKENS:
+            return
+        usage.cache_write_tokens = max(0, usage.input_tokens - (usage.cached_input_tokens or 0)) or None
 
     def key_check_request(self):
         return f"{self.base_url}/v1beta/models?pageSize=1", {"x-goog-api-key": self.api_key}

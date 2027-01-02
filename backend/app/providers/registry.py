@@ -477,7 +477,7 @@ class ModelRegistry:
         # Ưu tiên model nhận PDF trực tiếp (không phải đổi trang sang ảnh), rồi model rẻ.
         def rank(m: ModelInfo):
             pdf = "application/pdf" in self.providers[m.provider].attachment_types
-            return (not pdf, not m.cheap, m.price.input if m.price else 99)
+            return (not pdf, not m.cheap, m.price.on().input if m.price else 99)
         return min(models, key=rank) if models else None
 
     async def aclose(self) -> None:

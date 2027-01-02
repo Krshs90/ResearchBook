@@ -336,7 +336,7 @@ Dùng ResearchBook của máy tính ngay trên điện thoại / máy tính bả
 | Dưới ô chat, **trước khi gửi** | `~12.300 token · $0.0094–$0.12`: số token sẽ gửi (nguồn + lịch sử + câu hỏi) và khoảng chi phí, từ câu trả lời ngắn (~1.000 token) đến dài tối đa (`max_output_tokens`). Rê chuột để xem giải thích. Nhãn **cache** nghĩa là phần nguồn được hãng cache, rẻ hơn từ câu hỏi thứ 2 |
 | Nút "đếm chính xác" | Hỏi API đếm token **miễn phí** của hãng (Claude, GPT, Gemini) cho đúng câu đang gõ. Từ `EXACT_COUNT_MIN_TOKENS` (20.000) token trở lên app tự đếm chính xác |
 | Cạnh đó: `phiên ≈ $0.05` | Tổng chi phí ước tính của các lượt chat và Studio trong **tab trình duyệt này** |
-| Dưới mỗi câu trả lời | Số token vào / ra / suy luận / đọc từ cache / ghi cache **do hãng báo về** và chi phí `≈ $…` tính theo giá |
+| Dưới mỗi câu trả lời | Số token vào / ra / suy luận / đọc từ cache / ghi cache **do hãng báo về** (riêng token ghi cache của Gemini 4 là ước tính) và chi phí `≈ $…` tính theo giá |
 | Thẻ kết quả Studio | Tổng token và chi phí của mọi lần gọi (chia phần rồi gộp có thể gọi AI nhiều lần) |
 
 **Giá lấy từ đâu?** Trường `price` của từng model trong `backend\models.json` (USD cho 1 triệu token):
@@ -348,7 +348,8 @@ Dùng ResearchBook của máy tính ngay trên điện thoại / máy tính bả
 
 - `input` / `output`: giá token vào / ra. Token suy luận được tính như token ra.
 - `cached_input` (tuỳ chọn): giá phần đầu vào đọc từ cache.
-- `cache_write` (tuỳ chọn): giá ghi vào cache (Claude, GPT-5.6+ tính khoảng 1,25 lần giá vào).
+- `cache_write` (tuỳ chọn): giá ghi vào cache (Claude, GPT-5.6+ và Gemini 4 từ 12/01/2027 tính khoảng 1,25 lần giá vào). Gemini không báo số token ghi cache, nên với prompt từ 4.096 token app coi toàn bộ phần chưa đọc từ cache là phần ghi; chi phí thật có thể thấp hơn.
+- `changes` (tuỳ chọn): giá mới từ một ngày, ví dụ `"changes": [{ "from": "2027-01-12", "cache_write": 3.75 }]`. Chỉ ghi các giá thay đổi; app tự chuyển sang giá mới khi tới ngày.
 - DeepSeek: giá ghi sẵn là giờ cao điểm; giờ thấp điểm (ngoài 8h–11h và 13h–17h giờ Việt Nam, thứ Hai–thứ Sáu) rẻ một nửa, nên chi phí thật có thể thấp hơn ước tính.
 - `long_*` (tuỳ chọn): giá khi prompt vượt `long_context_threshold` token.
 - Model không có `price` vẫn chạy, chỉ không hiện chi phí.
