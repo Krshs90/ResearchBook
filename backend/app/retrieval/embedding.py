@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import array
 import asyncio
+from contextlib import contextmanager
+from contextvars import ContextVar
 import logging
 import math
 import operator
@@ -782,6 +784,21 @@ def embed_in_background(notebook_id: str | None = None) -> None:
 # ------------------------------------------------------------------ retriever
 
 
+_query_emb_cache: ContextVar[dict[tuple[str, str], tuple[list[float], int]] | None] = ContextVar(
+    "query_emb_cache", default=None
+)
+
+
+@contextmanager
+def query_embedding_cache():
+    """Reuse query vectors keyed by (embedder.key, query) within one request."""
+    token = _query_emb_cache.set({})
+    try:
+        yield
+    finally:
+        _query_emb_cache.reset(token)
+
+
 class EmbeddingRetriever:
     """Retriever theo ý nghĩa. search() đồng bộ (gọi trong luồng nền như lexical)."""
 
@@ -814,18 +831,26 @@ class EmbeddingRetriever:
             log.info("Đã chạm hạn mức chi tiêu: bỏ qua nhúng câu hỏi qua API, chỉ dùng từ khoá.")
             self.skipped = "budget"
             return []
-        try:
-            [qv], self.last_tokens = self.embedder.embed([query], query=True)
-        except (EmbeddingError, LocalEmbedError, OnnxError, httpx.HTTPError) as exc:
-            log.warning("Không nhúng được câu hỏi, chỉ dùng từ khoá: %s", exc)
-            self.skipped = "model_error"
-            return []
-        except Exception as exc:  # noqa: BLE001 - lỗi ONNX Runtime / bộ nhớ -> quay về tìm theo từ khoá
-            log.warning("Lỗi khi nhúng câu hỏi, chỉ dùng từ khoá: %s", exc)
-            self.skipped = "model_error"
-            return []
-        if not local:
-            self._record(scope.notebook_id)
+        cache = _query_emb_cache.get()
+        cache_key = (self.embedder.key, query)
+        cached = cache.get(cache_key) if cache is not None else None
+        if cached is not None:
+            qv, self.last_tokens = cached
+        else:
+            try:
+                [qv], self.last_tokens = self.embedder.embed([query], query=True)
+            except (EmbeddingError, LocalEmbedError, OnnxError, httpx.HTTPError) as exc:
+                log.warning("Không nhúng được câu hỏi, chỉ dùng từ khoá: %s", exc)
+                self.skipped = "model_error"
+                return []
+            except Exception as exc:  # noqa: BLE001 - lỗi ONNX Runtime / bộ nhớ -> quay về tìm theo từ khoá
+                log.warning("Lỗi khi nhúng câu hỏi, chỉ dùng từ khoá: %s", exc)
+                self.skipped = "model_error"
+                return []
+            if cache is not None:
+                cache[cache_key] = (qv, self.last_tokens)
+            if not local:
+                self._record(scope.notebook_id)
         scored = _cosine_scores(qv, rows)
         scored.sort(reverse=True)
         return [Hit(cid, round(s, 4), {"cosine": round(s, 4)}) for s, cid in scored[:limit]]

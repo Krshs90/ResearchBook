@@ -68,32 +68,35 @@ class GlobalSearch:
 
 
 def global_search(db: sqlite3.Connection, query: str, per_notebook: int) -> GlobalSearch:
+    from ..retrieval.embedding import query_embedding_cache
+
     notebooks = db.execute(
         "SELECT id, title, emoji, password_hash IS NOT NULL AS locked FROM notebooks ORDER BY updated_at DESC"
     ).fetchall()
     hits: list[GlobalHit] = []
     retrievers: set[str] = set()
     searched = 0
-    for nb in notebooks:
-        if nb["locked"]:
-            continue
-        sources = {r["id"]: r for r in db.execute(
-            "SELECT id, url FROM sources WHERE notebook_id = ? AND status = 'ready' AND enabled = 1", (nb["id"],))}
-        if not sources:
-            continue
-        searched += 1
-        try:
-            result = retrieve(db, nb["id"], query, mode="search", top_k=per_notebook,  # type: ignore[arg-type]
-                              fallback_leading=False, local_only=True)
-        except Exception:  # noqa: BLE001 - một notebook lỗi không làm hỏng kết quả của các notebook khác
-            log.exception("Lỗi tìm kiếm trong notebook %s", nb["id"])
-            continue
-        retrievers.update(result.retrievers)
-        labels = load_page_labels(db, {c.source_id for c in result.chunks})
-        for rank, c in enumerate(result.chunks[:per_notebook]):
-            src = sources.get(c.source_id)
-            hits.append(GlobalHit(rank, nb, c, src["url"] if src else None,
-                                  page_range_label(c.page, c.page_end, labels.get(c.source_id))))
+    with query_embedding_cache():
+        for nb in notebooks:
+            if nb["locked"]:
+                continue
+            sources = {r["id"]: r for r in db.execute(
+                "SELECT id, url FROM sources WHERE notebook_id = ? AND status = 'ready' AND enabled = 1", (nb["id"],))}
+            if not sources:
+                continue
+            searched += 1
+            try:
+                result = retrieve(db, nb["id"], query, mode="search", top_k=per_notebook,  # type: ignore[arg-type]
+                                  fallback_leading=False, local_only=True)
+            except Exception:  # noqa: BLE001 - một notebook lỗi không làm hỏng kết quả của các notebook khác
+                log.exception("Lỗi tìm kiếm trong notebook %s", nb["id"])
+                continue
+            retrievers.update(result.retrievers)
+            labels = load_page_labels(db, {c.source_id for c in result.chunks})
+            for rank, c in enumerate(result.chunks[:per_notebook]):
+                src = sources.get(c.source_id)
+                hits.append(GlobalHit(rank, nb, c, src["url"] if src else None,
+                                      page_range_label(c.page, c.page_end, labels.get(c.source_id))))
     hits.sort(key=lambda h: (h.rank, -h.chunk.score))
     return GlobalSearch(hits, searched, sum(1 for n in notebooks if n["locked"]), sorted(retrievers))
 
