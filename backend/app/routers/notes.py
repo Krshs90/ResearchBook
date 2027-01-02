@@ -26,7 +26,7 @@ from ..studio.export import ascii_filename, export_lang, note_to_markdown, note_
 
 router = APIRouter(tags=["notes"])
 
-_COLS = "id, notebook_id, kind, title, content, citations, message_id, meta, created_at, updated_at"
+_COLS = "id, notebook_id, kind, title, content, citations, message_id, meta, revision, created_at, updated_at"
 _CITE = re.compile(r"\[\d{1,5}(?:\s*[,;–-]\s*\d{1,5})*\]")
 _MD = re.compile(r"</?(?:u|ins|s|del|strike)>|[#*_`>|~]+", re.I)
 
@@ -153,15 +153,45 @@ def get_note(note_id: str, db: sqlite3.Connection = Depends(get_db)):
 def update_note(note_id: str, body: NoteUpdate, db: sqlite3.Connection = Depends(get_db)):
     note = _get(db, note_id)
     changes = body.model_dump(exclude_unset=True)
+    expected_rev = changes.pop("expected_revision", None)
+    append_text = changes.pop("append", None)
     if "title" in changes and changes["title"] is None:
         raise HTTPException(422, tr("Tiêu đề không được để trống"))
     if "content" in changes and changes["content"] is None:
         changes.pop("content")
-    if changes:
+    if append_text is not None and "content" in changes:
+        raise HTTPException(422, tr("Chỉ truyền một trong content hoặc append."))
+    if changes or append_text is not None:
         ts = now_iso()
-        cols = ", ".join(f"{k} = ?" for k in changes)  # chỉ title/content
+        sets: list[str] = []
+        params: list = []
+        for k, v in changes.items():  # chỉ title/content
+            sets.append(f"{k} = ?")
+            params.append(v)
+        if append_text is not None:
+            sets.append(
+                "content = CASE WHEN trim(content) = '' THEN ?"
+                " ELSE rtrim(content, char(10, 13, 32, 9)) || char(10, 10) || ? END"
+            )
+            params.extend([append_text, append_text])
+        sets.append("revision = revision + 1")
+        sets.append("updated_at = ?")
+        params.append(ts)
+        where = "id = ?"
+        params.append(note_id)
+        if expected_rev is not None:
+            where += " AND revision = ?"
+            params.append(expected_rev)
         with db:
-            db.execute(f"UPDATE notes SET {cols}, updated_at = ? WHERE id = ?", (*changes.values(), ts, note_id))
+            cur = db.execute(f"UPDATE notes SET {', '.join(sets)} WHERE {where}", params)
+            if cur.rowcount == 0:
+                exists = db.execute("SELECT 1 FROM notes WHERE id = ?", (note_id,)).fetchone()
+                if exists is None:
+                    raise HTTPException(status.HTTP_404_NOT_FOUND, tr("Không tìm thấy ghi chú"))
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    tr("Ghi chú đã được chỉnh sửa ở nơi khác. Hãy tải lại để tránh ghi đè."),
+                )
             db.execute("UPDATE notebooks SET updated_at = ? WHERE id = ?", (ts, note.notebook_id))
     return _get(db, note_id)
 

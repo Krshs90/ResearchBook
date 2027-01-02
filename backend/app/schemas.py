@@ -1118,6 +1118,7 @@ class Note(BaseModel):
     citations: list[dict] | None
     message_id: str | None
     meta: dict | None = None     # Studio: model, mức suy luận, token, cách tạo
+    revision: int = 1
     created_at: str
     updated_at: str
 
@@ -1135,6 +1136,8 @@ class NoteUpdate(BaseModel):
 
     title: str | None = Field(default=None, max_length=200)
     content: str | None = Field(default=None, max_length=200_000)
+    append: str | None = Field(default=None, max_length=200_000)
+    expected_revision: int | None = Field(default=None, ge=1)
 
     @field_validator("title")
     @classmethod

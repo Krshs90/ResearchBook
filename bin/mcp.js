@@ -1465,8 +1465,11 @@ const TOOLS = [
       const { note, notebook } = await noteInOpenNotebook(ctx, note_id);
       const body = {};
       if (title !== undefined) body.title = String(title).slice(0, 200);
-      if (content !== undefined) body.content = String(content);
-      if (append !== undefined) body.content = `${note.content.replace(/\s+$/, "")}\n\n${String(append)}`;
+      if (content !== undefined) {
+        body.content = String(content);
+        if (typeof note.revision === "number") body.expected_revision = note.revision;
+      }
+      if (append !== undefined) body.append = String(append);
       if (!Object.keys(body).length) throw new UserError("Không có gì để đổi: truyền title, content hoặc append.");
       const n = await api(ctx, "PATCH", `/api/notes/${enc(note_id)}`, { json: body });
       return {
