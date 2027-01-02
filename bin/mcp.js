@@ -1861,10 +1861,6 @@ function validateValue(schema, value, label) {
     if (schema.maximum !== undefined && value > schema.maximum) return `${label} phải <= ${schema.maximum}.`;
   } else if (schema.type === "array") {
     if (!Array.isArray(value)) return `${label} phải là mảng.`;
-    if (schema.minItems !== undefined && value.length < schema.minItems)
-      return `${label} phải có ít nhất ${schema.minItems} phần tử.`;
-    if (schema.maxItems !== undefined && value.length > schema.maxItems)
-      return `${label} không được quá ${schema.maxItems} phần tử.`;
     if (schema.items) {
       for (let i = 0; i < value.length; i++) {
         const err = validateValue(schema.items, value[i], `${label}[${i}]`);
