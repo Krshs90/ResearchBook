@@ -39,3 +39,8 @@ def test_drop_dangling_preserves_reference_list_when_no_citations():
     # Inline dangling citations are still removed even after deleting all sources.
     assert _drop_dangling("- Ý [1]", set()) == "- Ý"
     assert _drop_dangling("Nội dung **đậm** [9].", set()) == "Nội dung **đậm**."
+
+
+def test_bracketed_year_is_not_a_dangling_citation():
+    assert _drop_dangling("Theo Smith [2019], kết quả tốt [1].", {1}) == "Theo Smith [2019], kết quả tốt [1]."
+    assert _drop_dangling("Ý [1000] và [1001].", {1000}) == "Ý [1000] và [1001]."

@@ -112,6 +112,7 @@ function markCitations(text: string, valid: Set<number>, dropMissing: boolean, f
     if (nums === null) return whole;
     const ok = nums.filter((n) => valid.has(n));
     if (group && ok.length !== nums.length) return whole; // không phải trích dẫn: giữ nguyên chữ
+    if (!ok.length && Math.min(...nums) > 999) return whole; // "[2024]" là năm, không phải trích dẫn đã mất nguồn
     if (!ok.length) return valid.size || dropMissing ? REMOVED : whole;
     return forCopy ? REMOVED : `${OPEN}${ok.join(".")}${CLOSE}`;
   });

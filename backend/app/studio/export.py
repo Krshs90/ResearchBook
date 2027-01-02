@@ -163,8 +163,8 @@ def _drop_dangling_prose(prose: str, valid: set[int]) -> str:
         if _MATH_BEFORE.search(prose[max(0, bracket - 16):bracket]):
             return m.group(0)
         nums = _numbers(m.group(2))
-        if nums is None:
-            return m.group(0)
+        if nums is None or (min(nums) > 999 and not any(n in valid for n in nums)):
+            return m.group(0)  # "[2024]" là năm, không phải trích dẫn đã mất nguồn
         group = len(re.findall(r"\d{1,5}", m.group(2))) > 1
         if group and not all(n in valid for n in nums):
             return m.group(0)

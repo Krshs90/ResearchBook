@@ -72,3 +72,10 @@ for (const { text, sources, used } of JSON.parse(readFileSync(ranges, "utf8"))) 
     assert.equal(copied, "Bản.");
   });
 }
+
+test("a bracketed year is text, not a citation whose source is gone", () => {
+  const text = "Theo Smith [2019], kết quả tốt [1].";
+  assert.equal(linkCitations(text, valid, true), "Theo Smith [2019], kết quả tốt [1](#cite-1).");
+  assert.equal(plainForCopy(text, valid, true), "Theo Smith [2019], kết quả tốt.");
+  assert.equal(linkCitations("Ý [1000].", new Set([1000]), true), "Ý [1000](#cite-1000).");
+});

@@ -50,3 +50,27 @@ def test_reused_chunk_id_with_unrelated_text_relocates(notebook):
         assert dropped == []
     finally:
         conn.close()
+
+
+def test_batch_refresh_also_checks_the_quote(notebook):
+    """Danh sách ghi chú dùng bản làm mới theo lô: cũng phải nhận ra id đoạn bị dùng lại."""
+    from app.chat.citation_check import refresh_citations_batch
+
+    nb_id = notebook["id"]
+    ts = "2027-01-01T00:00:00Z"
+    conn = connect()
+    try:
+        text = "Tài liệu mới chỉ mô tả lượng khách du lịch."
+        conn.execute("INSERT INTO sources (id, notebook_id, title, type, status, enabled, created_at, updated_at)"
+                     " VALUES ('src-b', ?, 'Doc', 'text', 'ready', 1, ?, ?)", (nb_id, ts, ts))
+        conn.execute("INSERT INTO source_contents (source_id, text) VALUES ('src-b', ?)", (text,))
+        cid = conn.execute(
+            "INSERT INTO chunks (notebook_id, source_id, position, char_start, char_end, content, search_text, token_estimate)"
+            " VALUES (?, 'src-b', 0, 0, ?, ?, ?, 10)", (nb_id, len(text), text, text)).lastrowid
+        conn.commit()
+        old = {"n": 1, "source_id": "src-b", "chunk_id": cid, "quote": "Doanh thu quý một tăng mười phần trăm."}
+        new = {"n": 1, "source_id": "src-b", "chunk_id": cid, "quote": text}
+        stale, fresh = refresh_citations_batch(conn, [[old], [new]])
+        assert stale == [] and fresh[0]["chunk_id"] == cid
+    finally:
+        conn.close()

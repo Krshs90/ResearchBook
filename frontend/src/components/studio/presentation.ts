@@ -15,6 +15,7 @@
  *
  * Chỉ hàm thuần để test bằng node --test (tests/presentation.test.mjs).
  */
+import { MATH_BEFORE } from "../../lib/citations.ts";
 
 export interface Slide {
   /** Số thứ tự slide, từ 1. */
