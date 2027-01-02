@@ -572,6 +572,74 @@ def title_blocks(conn: sqlite3.Connection, source_ids: tuple[str, ...] | list[st
             if (kept := [x for x in lines if seen.get(tuple(tokens(x)), 0) < 2])}
 
 
+_MD_HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$")
+_BARE_NUM_HEADING = re.compile(r"^(\d+(?:\.\d+)+)(?:[.):\s–—-]+|$)")
+
+
+def _heading_levels(conn: sqlite3.Connection, source_id: str) -> dict[str, int]:
+    """Cấp tiêu đề Markdown (# -> 1, ## -> 2, ...) đọc từ source_contents của một nguồn."""
+    row = conn.execute("SELECT text FROM source_contents WHERE source_id = ?", (source_id,)).fetchone()
+    if not row or not row[0]:
+        return {}
+    levels: dict[str, int] = {}
+    for line in row[0].splitlines():
+        m = _MD_HEADING.match(line)
+        if m:
+            key = " ".join(m.group(2).split())
+            levels.setdefault(key, len(m.group(1)))
+    return levels
+
+
+def _heading_rank(heading: str, md_levels: dict[str, int]) -> int:
+    key = " ".join((heading or "").split())
+    if key in md_levels:
+        return md_levels[key]
+    m = _BARE_NUM_HEADING.match(key)
+    if m:
+        return 1 + len(m.group(1).split("."))
+    t = tokens(key)
+    if t:
+        canon = _CANON.get(t[0], t[0])
+        if canon in ("part", "book", "volume"):
+            return 1
+        if canon in ("chapter", "appendix"):
+            return 2
+        if len(t) >= 2 and t[1].isdigit():
+            # e.g. "Mục 3.2" -> depth 3, "Mục 3.2.1" -> depth 4
+            j = 2
+            while j < len(t) and t[j].isdigit():
+                j += 1
+            if j > 2:
+                return 1 + (j - 1)
+            return 3
+    return 5
+
+
+def _section_rows(conn: sqlite3.Connection, source_id: str, heading: str, columns: str) -> list[sqlite3.Row]:
+    """Lấy các đoạn thuộc mục `heading`, gồm cả các mục con cho tới tiêu đề cùng cấp hoặc cao hơn kế tiếp."""
+    all_rows = conn.execute(
+        f"SELECT {columns} FROM chunks c JOIN sources s ON s.id = c.source_id"
+        f" WHERE c.source_id = ? ORDER BY c.position",
+        (source_id,),
+    ).fetchall()
+    md_levels = _heading_levels(conn, source_id)
+    target = " ".join((heading or "").split())
+    start_idx = next((i for i, r in enumerate(all_rows) if " ".join((r["heading"] or "").split()) == target), None)
+    if start_idx is None:
+        return []
+    start_rank = _heading_rank(all_rows[start_idx]["heading"] or "", md_levels)
+    out: list[sqlite3.Row] = [all_rows[start_idx]]
+    for r in all_rows[start_idx + 1:]:
+        h = " ".join((r["heading"] or "").split())
+        if not h:
+            out.append(r)
+            continue
+        if h != target and _heading_rank(h, md_levels) <= start_rank:
+            break
+        out.append(r)
+    return out
+
+
 def _heading_phrases(heading: str) -> list[list[str]]:
     """Các cụm của một tiêu đề dùng để khớp: cả tiêu đề, nhãn và phần tên sau nhãn.
 
@@ -733,8 +801,16 @@ def find_focus(conn: sqlite3.Connection, scope: Scope, query: str) -> Focus:
                 focus.labels.append(f"{title}" + (f" ({sub})" if sub else ""))
         for sid, heading, _ in rows:
             label = _label(tokens(heading))
-            if label and _CANON.get(label[0]) and (sid, heading) not in focus.sections \
+            bare = _BARE_NUM_HEADING.match(" ".join(heading.split()))
+            bare_label = ["section", *bare.group(1).split(".")] if bare else None
+            if (sid, heading) in focus.sections:
+                continue
+            if label and _CANON.get(label[0]) \
                     and (_contains(cq, _canon(label)) or "§" in heading and _contains(cq_par, _canon(label))):
+                focus.sections.append((sid, heading))
+                if sid not in focus.source_ids:
+                    focus.labels.append(" ".join(heading.split()))
+            elif bare_label and _contains(cq, bare_label):
                 focus.sections.append((sid, heading))
                 if sid not in focus.source_ids:
                     focus.labels.append(" ".join(heading.split()))
@@ -768,9 +844,14 @@ def focus_tokens(conn: sqlite3.Connection, focus: Focus) -> int:
     for sid in focus.source_ids:
         total += conn.execute("SELECT COALESCE(SUM(token_estimate), 0) FROM chunks WHERE source_id = ?",
                               (sid,)).fetchone()[0]
+    seen_ids: set[int] = set()
     for sid, heading in focus.sections:
-        total += conn.execute("SELECT COALESCE(SUM(token_estimate), 0) FROM chunks WHERE source_id = ?"
-                              " AND heading = ?", (sid, heading)).fetchone()[0]
+        if sid in focus.source_ids:
+            continue
+        for r in _section_rows(conn, sid, heading, "c.id, c.heading, c.token_estimate, c.position"):
+            if r["id"] not in seen_ids:
+                seen_ids.add(r["id"])
+                total += r["token_estimate"] or 0
     return total
 
 
@@ -810,9 +891,7 @@ def select_focus_chunks(conn: sqlite3.Connection, focus: Focus, budget: int,
     for sid, heading in focus.sections:
         if sid in focus.source_ids:
             continue  # đã nằm trong nguồn đọc trọn ở trên
-        rows = conn.execute(f"SELECT {columns} FROM chunks c JOIN sources s ON s.id = c.source_id"
-                            f" WHERE c.source_id = ? AND c.heading = ? ORDER BY c.position",
-                            (sid, heading)).fetchall()
+        rows = _section_rows(conn, sid, heading, columns)
         add_unit(rows, NAMED_BOOST)
 
     total = sum(r["token_estimate"] or 0 for _, _, rows in units for r in rows)
