@@ -603,10 +603,90 @@ class Focus:
         return bool(self.source_ids or self.sections)
 
 
+MAX_FOCUS_RANGE = 20
+_PLURAL_STRUCTURE = {
+    # English
+    "parts": "part", "chapters": "chapter", "books": "book", "volumes": "volume",
+    "sections": "section", "units": "unit", "lessons": "lesson", "modules": "module",
+    "articles": "article", "appendices": "appendix", "weeks": "week", "sessions": "session",
+    "episodes": "episode", "acts": "act", "scenes": "scene", "tables": "table",
+    "figures": "figure", "steps": "step", "levels": "level", "days": "day",
+    "nights": "night", "paragraphs": "paragraph", "clauses": "clause", "annexes": "annex",
+    "stages": "stage", "phases": "phase", "rounds": "round", "verses": "verse",
+    "cantos": "canto", "exercises": "exercise", "problems": "problem",
+    "questions": "question", "items": "item",
+    # French
+    "chapitres": "chapitre", "parties": "partie", "livres": "livre", "tomes": "tome",
+    "lecons": "lecon", "semaines": "semaine", "seances": "seance", "actes": "acte",
+    "tableaux": "tableau", "etapes": "etape", "niveaux": "niveau", "jours": "jour",
+    "titres": "titre", "paragraphes": "paragraphe", "alineas": "alinea",
+    "unites": "unite", "exercices": "exercice", "problemes": "probleme",
+    "sequences": "sequence", "themes": "theme",
+    # Spanish
+    "capitulos": "capitulo", "partes": "parte", "libros": "libro", "tomos": "tomo",
+    "volumenes": "volumen", "secciones": "seccion", "lecciones": "leccion",
+    "articulos": "articulo", "anexos": "anexo", "apendices": "apendice",
+    "semanas": "semana", "sesiones": "sesion", "episodios": "episodio", "actos": "acto",
+    "escenas": "escena", "tablas": "tabla", "cuadros": "cuadro", "figuras": "figura",
+    "graficos": "grafico", "pasos": "paso", "etapas": "etapa", "fases": "fase",
+    "niveles": "nivel", "dias": "dia", "jornadas": "jornada", "unidades": "unidad",
+    "titulos": "titulo", "ejercicios": "ejercicio", "problemas": "problema",
+    "preguntas": "pregunta", "temas": "tema", "modulos": "modulo",
+    "parrafos": "parrafo", "clausulas": "clausula",
+    # German
+    "teile": "teil", "abschnitte": "abschnitt", "bande": "band", "baende": "band",
+    "lektionen": "lektion", "einheiten": "einheit", "anhange": "anhang",
+    "anhaenge": "anhang", "anlagen": "anlage", "wochen": "woche", "sitzungen": "sitzung",
+    "akte": "akt", "szenen": "szene", "folgen": "folge", "tabellen": "tabelle",
+    "abbildungen": "abbildung", "schritte": "schritt", "stufen": "stufe", "tage": "tag",
+    "absatze": "absatz", "absaetze": "absatz", "ubungen": "ubung", "aufgaben": "aufgabe",
+    "fragen": "frage", "module": "modul", "themen": "thema", "paragrafen": "paragraf",
+}
+_LIST_WORDS = sorted((STRUCTURE_WORDS - _ZH_STRUCTURE) | set(_PLURAL_STRUCTURE), key=len, reverse=True)
+_LIST_WORD_ALT = "|".join(re.escape(w) for w in _LIST_WORDS)
+_LIST_SEP = r"(?:,|;|\b(?:va|and|et|y|und|den|to|bis|a)\b|[-–—])"
+_FOCUS_LIST = re.compile(
+    rf"\b({_LIST_WORD_ALT})\s+(\d{{1,3}}(?:\s*{_LIST_SEP}\s*\d{{1,3}})+)\b"
+)
+_FOCUS_SINGLE_PLURAL = re.compile(
+    rf"\b({'|'.join(re.escape(w) for w in sorted(_PLURAL_STRUCTURE, key=len, reverse=True))})\s+(\d{{1,3}})\b"
+)
+_RANGE_EXPR = re.compile(r"(\d{1,3})\s*(?:[-–—]|\b(?:den|to|bis|a)\b)\s*(\d{1,3})")
+
+
+def _expand_focus_query(query: str) -> str:
+    """Mở rộng danh sách / khoảng số chương trong câu hỏi: 'chương 1, 2 và 3' -> 'chương 1 chương 2 chương 3',
+    'chương 1-3' -> 'chương 1 chương 2 chương 3', 'chapters 1 and 3' -> 'chapter 1 chapter 3'."""
+    folded = fold(query)
+
+    def repl_list(m: re.Match) -> str:
+        word = _PLURAL_STRUCTURE.get(m.group(1), m.group(1))
+        tail = m.group(2)
+        nums: list[int] = []
+        pos = 0
+        for rm in _RANGE_EXPR.finditer(tail):
+            nums.extend(int(x) for x in re.findall(r"\d{1,3}", tail[pos:rm.start()]))
+            a, b = int(rm.group(1)), int(rm.group(2))
+            if 0 <= b - a <= MAX_FOCUS_RANGE:
+                nums.extend(range(a, b + 1))
+            else:
+                nums.extend([a, b])
+            pos = rm.end()
+        nums.extend(int(x) for x in re.findall(r"\d{1,3}", tail[pos:]))
+        if not nums:
+            return m.group(0)
+        unique = list(dict.fromkeys(nums))
+        return " ".join(f"{word} {n}" for n in unique)
+
+    out = _FOCUS_LIST.sub(repl_list, folded)
+    out = _FOCUS_SINGLE_PLURAL.sub(lambda m: f"{_PLURAL_STRUCTURE[m.group(1)]} {m.group(2)}", out)
+    return out
+
+
 def find_focus(conn: sqlite3.Connection, scope: Scope, query: str) -> Focus:
     """Nguồn / chương mà câu hỏi gọi đúng tên. Không khớp gì -> Focus rỗng."""
     focus = Focus()
-    q = tokens(query)
+    q = tokens(_expand_focus_query(query))
     if not q or not scope.source_ids:
         return focus
     marks = ",".join("?" for _ in scope.source_ids)
