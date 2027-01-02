@@ -26,6 +26,7 @@ Hãng và model: catalog.py (Gemini, OpenAI, OpenRouter, Voyage AI, Cohere, Jina
 from __future__ import annotations
 
 import array
+import heapq
 import asyncio
 import logging
 import math
@@ -798,12 +799,13 @@ class EmbeddingRetriever:
         if not query.strip() or not scope.source_ids:
             return []
         marks = ",".join("?" for _ in scope.source_ids)
-        rows = conn.execute(
+        cur = conn.execute(
             f"SELECT v.chunk_id, v.vector, v.half FROM chunk_vectors v JOIN chunks c ON c.id = v.chunk_id"
             f" WHERE v.model = ? AND c.source_id IN ({marks})",
             (self.embedder.key, *scope.source_ids),
-        ).fetchall()
-        if not rows:
+        )
+        first = cur.fetchmany(SCORE_BATCH)
+        if not first:
             self.skipped = "not_indexed"
             return []
         local = isinstance(self.embedder, LocalEmbedder) or self.embedder.provider == ONNX
@@ -826,9 +828,19 @@ class EmbeddingRetriever:
             return []
         if not local:
             self._record(scope.notebook_id)
-        scored = _cosine_scores(qv, rows)
-        scored.sort(reverse=True)
-        return [Hit(cid, round(s, 4), {"cosine": round(s, 4)}) for s, cid in scored[:limit]]
+        top: list[tuple[float, int]] = []
+        batch = first
+        while batch:
+            for item in _cosine_scores(qv, batch):
+                if limit <= 0:
+                    continue
+                if len(top) < limit:
+                    heapq.heappush(top, item)
+                elif item > top[0]:
+                    heapq.heapreplace(top, item)
+            batch = cur.fetchmany(SCORE_BATCH)
+        top.sort(reverse=True)
+        return [Hit(cid, round(s, 4), {"cosine": round(s, 4)}) for s, cid in top]
 
     def _over_budget(self, conn: sqlite3.Connection) -> bool:
         from ..services import budget
@@ -869,11 +881,14 @@ def _is_half(r: sqlite3.Row) -> bool:
         return False
 
 
+SCORE_BATCH = 512
+
+
 def _cosine_scores(qv: Sequence[float], rows: Sequence[sqlite3.Row]) -> list[tuple[float, int]]:
     """Tích vô hướng (= cosine vì đã chuẩn hoá) giữa câu hỏi và từng đoạn. Một ô có thể chứa nhiều vector
     nối liền (mỗi khúc của đoạn dài một vector): điểm của đoạn = khúc cao nhất. Vector lưu float32 hoặc float16
-    (cột half), lẫn nhau cũng được. Có numpy thì tính cả mảng một lần (nhanh hơn nhiều với hàng chục nghìn
-    đoạn), không thì thuần Python."""
+    (cột half), lẫn nhau cũng được. Có numpy thì tính theo từng lô SCORE_BATCH để giảm bộ nhớ đỉnh,
+    không thì thuần Python."""
     dim = len(qv)
     if not dim:
         return []
@@ -884,17 +899,19 @@ def _cosine_scores(qv: Sequence[float], rows: Sequence[sqlite3.Row]) -> list[tup
     if np is not None:
         q = np.asarray(qv, dtype=np.float32)
         out: list[tuple[float, int]] = []
-        for half in (False, True):
-            size = dim * (2 if half else 4)
-            group = [r for r in rows if _is_half(r) == half and r["vector"] and len(r["vector"]) % size == 0]
-            if not group:
-                continue
-            counts = np.fromiter((len(r["vector"]) // size for r in group), dtype=np.int64, count=len(group))
-            mat = np.frombuffer(b"".join(r["vector"] for r in group), dtype=np.float16 if half else np.float32)
-            sims = mat.astype(np.float32).reshape(-1, dim) @ q
-            starts = np.concatenate(([0], np.cumsum(counts)[:-1]))
-            best = np.maximum.reduceat(sims, starts)
-            out += [(float(best[j]), r["chunk_id"]) for j, r in enumerate(group) if best[j] > MIN_SCORE]
+        for offset in range(0, len(rows), SCORE_BATCH):
+            chunk = rows[offset:offset + SCORE_BATCH]
+            for half in (False, True):
+                size = dim * (2 if half else 4)
+                group = [r for r in chunk if _is_half(r) == half and r["vector"] and len(r["vector"]) % size == 0]
+                if not group:
+                    continue
+                counts = np.fromiter((len(r["vector"]) // size for r in group), dtype=np.int64, count=len(group))
+                mat = np.frombuffer(b"".join(r["vector"] for r in group), dtype=np.float16 if half else np.float32)
+                sims = mat.astype(np.float32).reshape(-1, dim) @ q
+                starts = np.concatenate(([0], np.cumsum(counts)[:-1]))
+                best = np.maximum.reduceat(sims, starts)
+                out += [(float(best[j]), r["chunk_id"]) for j, r in enumerate(group) if best[j] > MIN_SCORE]
         return out
     q = array.array("f", qv)
     mul = operator.mul
