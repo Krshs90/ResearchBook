@@ -610,9 +610,13 @@ function NoteEditor({
 
   const save = async () => {
     if (!title.trim()) return toast(t("Tiêu đề không được để trống"), "error");
+    const patch: { title?: string; content?: string } = {};
+    if (title !== note.title) patch.title = title;
+    if (content !== note.content) patch.content = content;
+    if (Object.keys(patch).length === 0) return;
     setSaving(true);
     try {
-      await api.updateNote(note.id, { title, content });
+      await api.updateNote(note.id, patch);
       writeNoteDraft(note.id, null);
       onSaved();
       setEditing(false);
