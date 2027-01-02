@@ -186,10 +186,11 @@ class _Usage:
 
 async def _call(req: StudioRequest, messages: list[ChatMessage], usage: _Usage, max_tokens: int,
                 on_token=None, *, light: bool = False, system: str | None = None) -> str:
-    """Một lần gọi AI. Trả về toàn bộ chữ; lỗi -> StudioError.
+    """Một lần gọi AI. Trả về toàn bộ chữ; lỗi, trống hoặc bị cắt ngắn -> StudioError.
     light=True: bước đọc từng phần / gộp ghi chú -> dùng mức suy luận nhẹ (map_reasoning_level)."""
     usage.calls += 1
     out: list[str] = []
+    finish_reason: str | None = None
     level = (req.map_reasoning_level or req.reasoning_level) if light else req.reasoning_level
     stream = req.provider.stream_chat(messages, system or system_prompt(req.lang), req.model,  # type: ignore[arg-type]
                                       level, max_output_tokens=max_tokens)
@@ -203,6 +204,8 @@ async def _call(req: StudioRequest, messages: list[ChatMessage], usage: _Usage, 
                 out.clear()
             elif ev.type == "usage":
                 usage.add(ev)
+                if ev.finish_reason:
+                    finish_reason = ev.finish_reason
             elif ev.type == "error" and ev.error:
                 raise StudioError(ev.error.code, ev.error.message, ev.error)
     finally:
@@ -213,7 +216,15 @@ async def _call(req: StudioRequest, messages: list[ChatMessage], usage: _Usage, 
                     await aclose()
                 except Exception:  # noqa: BLE001
                     pass
-    return "".join(out).strip()
+    text = "".join(out).strip()
+    if finish_reason == "length":
+        raise StudioError(
+            "truncated",
+            tr("Kết quả bị cắt ngắn vì chạm giới hạn độ dài. Hãy thử lại hoặc chọn model có giới hạn đầu ra lớn hơn."),
+        )
+    if not text:
+        raise StudioError("empty", tr("Model trả về kết quả trống. Hãy thử lại hoặc chọn model khác."))
+    return text
 
 
 _FENCED = re.compile(r"^```(?P<language>[\w-]*)[ \t]*\n(?P<body>.*)\n```[ \t]*$", re.S)
