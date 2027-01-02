@@ -9,6 +9,10 @@ const COPY_CITE_RE = new RegExp(`[ \\t]?${CITE_RE.source}`, "g");
 // Trích dẫn đã nhận ra, đánh dấu tạm giữa hai ký tự điều khiển (không bao giờ có trong câu trả lời).
 const OPEN = "\u0001";
 const CLOSE = "\u0002";
+// Chỉ dọn ngoặc và dấu in đậm nếu bên trong từng có trích dẫn vừa bỏ.
+const REMOVED = OPEN + CLOSE;
+const REMOVED_RUN = `(?:\\s*${REMOVED})+\\s*`;
+const EMPTY_WRAPPER_RE = new RegExp(`\\(${REMOVED_RUN}\\)|(?<!\\*)\\*\\*${REMOVED_RUN}\\*\\*(?!\\*)`, "g");
 // Chuỗi trích dẫn liền nhau: chỉ cách bởi khoảng trắng, dấu phẩy / chấm phẩy / gạch nối, "và" / "and" / "&".
 const RUN_RE = new RegExp(
   `${OPEN}[\\d.]+${CLOSE}(?:\\s*(?:[,;&]|[-–—]|và|and)?\\s*${OPEN}[\\d.]+${CLOSE})+`, // i18n-ignore: regex đọc câu trả lời của AI
@@ -101,21 +105,24 @@ export function plainForCopy(markdown: string, valid: Set<number>, dropMissing: 
 }
 
 function markCitations(text: string, valid: Set<number>, dropMissing: boolean, forCopy: boolean): string {
-  return text.replace(forCopy ? COPY_CITE_RE : CITE_RE, (whole, inner: string, offset: number, all: string) => {
+  const marked = text.replace(forCopy ? COPY_CITE_RE : CITE_RE, (whole, inner: string, offset: number, all: string) => {
     if (MATH_BEFORE.test(all.slice(Math.max(0, offset - 16), offset))) return whole;
     const group = (inner.match(/\d{1,3}/g) ?? []).length > 1;
     const nums = parseInner(inner);
     if (nums === null) return whole;
     const ok = nums.filter((n) => valid.has(n));
     if (group && ok.length !== nums.length) return whole; // không phải trích dẫn: giữ nguyên chữ
-    if (!ok.length) return valid.size || dropMissing ? "" : whole;
-    return forCopy ? "" : `${OPEN}${ok.join(".")}${CLOSE}`;
+    if (!ok.length) return valid.size || dropMissing ? REMOVED : whole;
+    return forCopy ? REMOVED : `${OPEN}${ok.join(".")}${CLOSE}`;
   });
+  if (!marked.includes(REMOVED)) return marked;
+  // Giữ dấu tạm qua lượt đầu để xử lý cả (**[9]**) và **([9])**.
+  const unwrapped = marked.replace(EMPTY_WRAPPER_RE, REMOVED);
+  return unwrapped.replace(EMPTY_WRAPPER_RE, "").replaceAll(REMOVED, "");
 }
 
 function linkProse(markdown: string, valid: Set<number>, dropMissing: boolean): string {
   let text = markCitations(markdown, valid, dropMissing, false);
-  text = text.replace(/(^|[^*])\*\*\*\*(?!\*)/g, "$1").replace(/\(\s*\)/g, "");
 
   // Gộp chuỗi liền nhau. "[46]–[55]" (đúng hai trích dẫn nối bằng gạch) = từ 46 tới 55.
   text = text.replace(RUN_RE, (run) => {

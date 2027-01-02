@@ -5,6 +5,28 @@ import { linkCitations, plainForCopy } from "../src/lib/citations.ts";
 
 const valid = new Set([1, 2]);
 
+test("display and copy keep function calls and Markdown dividers beside citations", () => {
+  const text = "Gọi hàm f() rồi xem [1].\n\n****\n\nGọi g() tiếp.";
+  assert.equal(linkCitations(text, valid, true), "Gọi hàm f() rồi xem [1](#cite-1).\n\n****\n\nGọi g() tiếp.");
+  assert.equal(plainForCopy(text, valid, true), "Gọi hàm f() rồi xem.\n\n****\n\nGọi g() tiếp.");
+});
+
+test("only wrappers emptied by removed citations disappear", () => {
+  for (const cite of ["([9])", "**[9]**", "( [9] [8] )", "**[8][9]**", "(**[9]**)", "**([9])**", "(\n[9]\n)"]) {
+    const text = "f()\n\n****\n\n" + cite;
+    assert.equal(linkCitations(text, valid, true), "f()\n\n****\n\n");
+    assert.equal(plainForCopy(text, valid, true), "f()\n\n****\n\n");
+  }
+});
+
+test("keep wrappers when citations are linked or still awaiting sources", () => {
+  const text = "([1]) **[2]**";
+  assert.equal(linkCitations(text, valid, true), "([1](#cite-1)) **[2](#cite-2)**");
+  assert.equal(plainForCopy("**[2]**", valid, true), "");
+  assert.equal(linkCitations(text, new Set(), false), text);
+  assert.equal(plainForCopy(text, new Set(), false), text);
+});
+
 test("citation links do not change inline code or fenced code", () => {
   const code = "`arr[0]`\n\n~~~python\nfirst = data[0]\nsecond = data[1]\n~~~";
   assert.equal(linkCitations(`${code}\n\nEvidence [1].`, valid, true), `${code}\n\nEvidence [1](#cite-1).`);
