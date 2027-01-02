@@ -149,7 +149,7 @@ _ROLE_OF = {_fold(n): i for names in HOST_NAMES.values() for i, n in enumerate(n
 _NAMES = "|".join(sorted({re.escape(n) for names in HOST_NAMES.values() for n in names}
                          | {re.escape(_fold(n)) for names in HOST_NAMES.values() for n in names}, key=len, reverse=True))
 _TURN = re.compile(rf"^\s*[*_]*\s*({_NAMES})\s*[*_]*\s*[:：]\s*[*_]*\s*(.*)$", re.IGNORECASE)
-_CITE = re.compile(r"\s*\[\s*\d{1,3}(?:\s*[,;–-]\s*\d{1,3})*\s*\]")
+_CITE = re.compile(r"\s*\[\s*\d{1,5}(?:\s*[,;–-]\s*\d{1,5})*\s*\]")
 _MARKUP = re.compile(r"[*_`#>]+")
 
 

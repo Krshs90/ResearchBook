@@ -6,7 +6,7 @@ export type SearchableNote = Pick<Note, "title" | "content"> & { kind?: Note["ki
 export type IndexedNote<T> = { note: T; text: string };
 
 const TITLE_ONLY_KINDS = new Set<Note["kind"]>(["quiz", "flashcards"]);
-const CITATION = /\[\s*\d{1,3}(?:\s*[,;\-–]\s*\d{1,3})*\s*\]/g;
+const CITATION = /\[\s*\d{1,5}(?:\s*[,;\-–]\s*\d{1,5})*\s*\]/g;
 const LINK_TARGET = /\]\([^)]*\)/g;
 const MARKUP = /[#*_`>|~[\]]+/g;
 

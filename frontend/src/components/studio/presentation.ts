@@ -122,14 +122,14 @@ export type SlideLayout = "section" | "cards" | "stats" | "steps" | "statement" 
 const ITEM_BULLET = /^(\s*)[-*+•]\s+(.*)$/;
 const ITEM_NUMBER = /^(\s*)(\d{1,3}[.)])\s+(.*)$/;
 const ITEM_HEAD = /^\s{0,3}#{3,6}\s+(.*?)(?:\s+#+)?\s*$/;
-const CITES = /\s*\[\s*\d{1,3}(?:\s*(?:[,;]|[-–])\s*\d{1,3})*\s*\](?!\()/g;
+const CITES = /\s*\[\s*\d{1,5}(?:\s*(?:[,;]|[-–])\s*\d{1,5})*\s*\](?!\()/g;
 const LEAD = /^\s*\*\*([^*\n]{1,90}?)\*\*\s*(?:[:：—–-]\s*)?(.*)$/;
 
 /** Bỏ trích dẫn [n] khỏi chữ trên slide (bản .pptx gom nguồn vào trang cuối) -> [chữ, các số đã trích]. */
 export function stripCites(text: string): [string, number[]] {
   const nums: number[] = [];
   const clean = text.replace(CITES, (m) => {
-    for (const part of m.matchAll(/(\d{1,3})\s*[-–]\s*(\d{1,3})|(\d{1,3})/g)) {
+    for (const part of m.matchAll(/(\d{1,5})\s*[-–]\s*(\d{1,5})|(\d{1,5})/g)) {
       if (part[3]) nums.push(Number(part[3]));
       else for (let n = Number(part[1]); n <= Number(part[2]) && n - Number(part[1]) <= 20; n++) nums.push(n);
     }

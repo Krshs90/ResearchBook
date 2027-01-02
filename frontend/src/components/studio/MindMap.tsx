@@ -20,7 +20,7 @@ interface Line {
   text: string;
 }
 
-const CITE = /\s*\[(\d{1,3}(?:\s*[,;–-]\s*\d{1,3})*)\](?!\()/g;
+const CITE = /\s*\[(\d{1,5}(?:\s*[,;–-]\s*\d{1,5})*)\](?!\()/g;
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

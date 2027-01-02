@@ -4,7 +4,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
  * trích dẫn. Cùng quy tắc với backend (app/chat/citations.py). */
 export const MATH_BEFORE = /(?:[∈=≤≥<>]|(?:^|[^\p{L}])(?:khoảng|đoạn|miền|interval|range))\s*$/iu;
 
-const CITE_RE = /\[(\s*\d{1,3}(?:\s*(?:[,;]|[-–])\s*\d{1,3})*\s*)\](?!\()/g;
+const CITE_RE = /\[(\s*\d{1,5}(?:\s*(?:[,;]|[-–])\s*\d{1,5})*\s*)\](?!\()/g;
 const COPY_CITE_RE = new RegExp(`[ \\t]?${CITE_RE.source}`, "g");
 // Trích dẫn đã nhận ra, đánh dấu tạm giữa hai ký tự điều khiển (không bao giờ có trong câu trả lời).
 const OPEN = "\u0001";
@@ -107,7 +107,7 @@ export function plainForCopy(markdown: string, valid: Set<number>, dropMissing: 
 function markCitations(text: string, valid: Set<number>, dropMissing: boolean, forCopy: boolean): string {
   const marked = text.replace(forCopy ? COPY_CITE_RE : CITE_RE, (whole, inner: string, offset: number, all: string) => {
     if (MATH_BEFORE.test(all.slice(Math.max(0, offset - 16), offset))) return whole;
-    const group = (inner.match(/\d{1,3}/g) ?? []).length > 1;
+    const group = (inner.match(/\d{1,5}/g) ?? []).length > 1;
     const nums = parseInner(inner);
     if (nums === null) return whole;
     const ok = nums.filter((n) => valid.has(n));
