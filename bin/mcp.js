@@ -97,6 +97,7 @@ async function healthy(url) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let cachedUrl = null;
 let starting = false;
+let startError = null;
 
 async function baseUrl(ctx) {
   if (FIXED_URL) {
@@ -119,14 +120,26 @@ async function baseUrl(ctx) {
   }
   if (!starting) {
     log("ResearchBook chưa chạy: đang bật ngầm (rsbook --no-browser).");
+    startError = null;
+    starting = true;
     const child = spawn(process.execPath, [path.join(__dirname, "rsbook.js"), "--no-browser", "--plain"], {
       detached: true,
       stdio: "ignore",
       windowsHide: true,
     });
-    child.on("error", (e) => log(`Không bật được ResearchBook: ${e.message}`));
+    child.on("error", (e) => {
+      log(`Không bật được ResearchBook: ${e.message}`);
+      startError = e.message;
+      starting = false;
+    });
+    child.on("exit", (code, signal) => {
+      if (starting && (code !== 0 || signal)) {
+        startError = signal ? `dừng bởi ${signal}` : `thoát với mã ${code}`;
+        log(`ResearchBook thoát sớm: ${startError}`);
+        starting = false;
+      }
+    });
     child.unref();
-    starting = true;
   }
   if (ctx) ctx.progress("Đang bật ResearchBook...");
   const until = Date.now() + 60000;
@@ -135,10 +148,20 @@ async function baseUrl(ctx) {
     const url = readRunUrl();
     if (url && (await healthy(url))) {
       starting = false;
+      startError = null;
       return (cachedUrl = url);
+    }
+    if (startError) {
+      const reason = startError;
+      startError = null;
+      throw new UserError(
+        `Không bật được ResearchBook (${reason}). Thử lại hoặc chạy \`rsbook\` để xem lỗi.`,
+        "NOT_RUNNING",
+      );
     }
     await sleep(1000);
   }
+  starting = false;
   const firstRun = !fs.existsSync(path.join(HOME, "venv"));
   throw new UserError(
     firstRun
