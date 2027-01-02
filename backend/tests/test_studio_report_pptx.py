@@ -579,7 +579,7 @@ def test_migration_033_keeps_notes_and_allows_new_kinds(tmp_path):
     rows = [tuple(r) for r in c.execute("SELECT * FROM notes ORDER BY id")]
     c.close()
 
-    assert migrate(db) >= 33
+    assert migrate(db, target=33) == 33
     c = connect(db)
     try:
         assert _schema(c, "notes") == before                       # cột, chỉ mục, khoá ngoại giữ nguyên
