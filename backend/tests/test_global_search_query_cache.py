@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import struct
 
-from app.db import connect
+from app.db import connect, new_id
 from app.retrieval.base import Scope
 from app.retrieval.embedding import EmbeddingRetriever, query_embedding_cache
 
@@ -25,26 +25,27 @@ class _FakeEmbedder:
 
 def test_query_cache_reuses_same_model_and_isolates_models(notebook):
     nb_id = notebook["id"]
+    sid = f"src-{new_id()}"
     ts = "2027-01-01T00:00:00Z"
     vec = struct.pack("<2f", 1.0, 0.0)
     conn = connect()
     try:
         conn.execute(
             "INSERT INTO sources (id, notebook_id, title, type, status, enabled, created_at, updated_at)"
-            " VALUES ('s1', ?, 'Doc', 'text', 'ready', 1, ?, ?)",
-            (nb_id, ts, ts),
+            " VALUES (?, ?, 'Doc', 'text', 'ready', 1, ?, ?)",
+            (sid, nb_id, ts, ts),
         )
+        cid = conn.execute(
+            "INSERT INTO chunks (notebook_id, source_id, position, char_start, char_end, content, search_text, token_estimate)"
+            " VALUES (?, ?, 0, 0, 5, 'hello', 'hello', 2)",
+            (nb_id, sid),
+        ).lastrowid
         conn.execute(
-            "INSERT INTO chunks (id, notebook_id, source_id, position, char_start, char_end, content, search_text, token_estimate)"
-            " VALUES (1, ?, 's1', 0, 0, 5, 'hello', 'hello', 2)",
-            (nb_id,),
-        )
-        conn.execute(
-            "INSERT INTO chunk_vectors (chunk_id, model, vector, half) VALUES (1, 'onnx:m1', ?, 0), (1, 'onnx:m2', ?, 0)",
-            (vec, vec),
+            "INSERT INTO chunk_vectors (chunk_id, model, vector, half) VALUES (?, 'onnx:m1', ?, 0), (?, 'onnx:m2', ?, 0)",
+            (cid, vec, cid, vec),
         )
         conn.commit()
-        scope = Scope(nb_id, ("s1",))
+        scope = Scope(nb_id, (sid,))
         e1 = _FakeEmbedder("onnx:m1")
         e2 = _FakeEmbedder("onnx:m2")
         r1, r2 = EmbeddingRetriever(e1), EmbeddingRetriever(e2)
