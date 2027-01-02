@@ -401,6 +401,10 @@ def stopwords(lang: str | None) -> frozenset[str]:
 
 
 _KEEP_SPANISH_CHAT = frozenset("tb tmb xq pq porfa".split())
+_VI_UNACCENTED_KEEP = frozenset("bao anh trong khi tu ten nguoi".split())
+# Từ ghép có một âm tiết trùng hư từ ("từ trường", "tế bào", "ánh sáng"): giữ cả hai âm tiết.
+_VI_KEEP_PAIRS = frozenset({("từ", "trường"), ("tu", "truong"), ("tế", "bào"), ("te", "bao"),
+                            ("ánh", "sáng"), ("anh", "sang")})
 
 
 def _is_meaningful_cap(orig_tokens: list[str], idx: int, all_caps_query: bool, lang: str | None) -> bool:
@@ -427,17 +431,20 @@ def query_terms(text: str, lang: str | None = "auto") -> list[str]:
     stop = stopwords(lang)
     if lang != "es":
         stop = stop - _KEEP_SPANISH_CHAT
+    # Câu tiếng Việt gõ không dấu: "bao" (bào), "anh" (ánh), "trong" (trồng)... trùng hư từ nên không bỏ.
+    marks = unicodedata.normalize("NFD", text or "")
+    if lang in (None, "vi") and not any(ch in _VI_ONLY_MARKS or ch in "đĐ" for ch in marks):
+        stop = stop - _VI_UNACCENTED_KEEP
     raw_orig = re.findall(r"[A-Za-zÀ-ỹ0-9_']+", text or "")
     letters = [ch for ch in (text or "") if ch.isalpha()]
     all_caps = bool(letters) and all(ch.isupper() for ch in letters)
     words = [w for w in tokenize(text) if w.replace("_", "").replace("'", "")]
-    if len(raw_orig) == len(words):
-        content = [
-            w for i, w in enumerate(words)
-            if w not in stop or _is_meaningful_cap(raw_orig, i, all_caps, lang)
-        ]
-    else:
-        content = [w for w in words if w not in stop]
+    aligned = len(raw_orig) == len(words)
+    compound = {j for i in range(len(words) - 1) if (words[i], words[i + 1]) in _VI_KEEP_PAIRS for j in (i, i + 1)}
+    content = [
+        w for i, w in enumerate(words)
+        if w not in stop or i in compound or (aligned and _is_meaningful_cap(raw_orig, i, all_caps, lang))
+    ]
     return content or [w for w in words if "'" not in w] or words
 
 
