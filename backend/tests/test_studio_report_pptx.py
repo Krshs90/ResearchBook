@@ -600,7 +600,7 @@ def test_migration_033_keeps_notes_and_allows_new_kinds(tmp_path):
         c.close()
 
     fresh = tmp_path / "fresh.db"
-    migrate(fresh)
+    migrate(fresh, target=33)
     c = connect(fresh)
     try:
         assert _schema(c, "notes") == before
