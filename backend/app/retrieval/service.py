@@ -526,7 +526,7 @@ def retrieve(
         reason_prefix = ""
 
     if retrievers is None:
-        retrievers = default_retrievers(conn, scope)
+        retrievers = default_retrievers(conn, scope, local_only=local_only)
     if local_only:
         retrievers = local_retrievers(retrievers)
         reranker = False
