@@ -429,7 +429,13 @@ async function main() {
     });
 
     const home = path.join(tmp, "home");
-    const homeEnv = { USERPROFILE: home, HOME: home, APPDATA: path.join(home, "AppData", "Roaming") };
+    // Đủ cả LOCALAPPDATA: thiếu nó thì "mcp install claude-desktop" ghi vào cấu hình Claude Desktop THẬT của máy chạy test.
+    const homeEnv = {
+      USERPROFILE: home,
+      HOME: home,
+      APPDATA: path.join(home, "AppData", "Roaming"),
+      LOCALAPPDATA: path.join(home, "AppData", "Local"),
+    };
     const cursorFile = path.join(home, ".cursor", "mcp.json");
     fs.mkdirSync(path.dirname(cursorFile), { recursive: true });
     fs.writeFileSync(cursorFile, JSON.stringify({ mcpServers: { khac: { command: "x" }, researchbook: { command: "cu", env: { RESEARCHBOOK_MCP_READONLY: "1" } } } }));
@@ -486,7 +492,7 @@ async function main() {
     const legacyDesktop = path.join(appData, "Claude", "claude_desktop_config.json");
     const packagedDesktop = path.join(claudeDataDir, "claude_desktop_config.json");
     const { claudeDesktopFile } = require(path.resolve(__dirname, "..", "bin", "mcp.js"));
-    check("claude-desktop Windows: ưu tiên Claude-Data\claude_*, quay về APPDATA\Claude", () => {
+    check("claude-desktop Windows: ưu tiên Claude-Data/claude_*, quay về APPDATA/Claude", () => {
       assert.strictEqual(claudeDesktopFile(home, "win32", { APPDATA: appData, LOCALAPPDATA: localAppData }), packagedDesktop);
       const emptyLocal = path.join(home, "empty-local");
       assert.strictEqual(claudeDesktopFile(home, "win32", { APPDATA: appData, LOCALAPPDATA: emptyLocal }), legacyDesktop);

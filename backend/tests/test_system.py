@@ -109,7 +109,8 @@ def test_launcher_builds_for_every_file_that_offers_an_update(monkeypatch, tmp_p
         os.utime(f, (old, old))
 
 
-def test_update_button_disabled_when_nothing_new(client, ctl):
+def test_update_button_disabled_when_nothing_new(client, ctl, monkeypatch):
+    monkeypatch.setattr(system, "update_reasons", lambda fresh=False: [])
     control, stopped = ctl
     r = client.post("/api/system/update")
     assert r.status_code == 409 and "mới nhất" in r.json()["detail"]
