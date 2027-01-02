@@ -160,6 +160,13 @@ def test_shutdown_is_blocked_for_other_websites(client, ctl):
     assert not control.exists() and not stopped
 
 
+def test_is_newer_orders_prerelease_before_final():
+    assert system.is_newer("1.10.2", "1.10.2-beta") is True
+    assert system.is_newer("1.10.2-beta", "1.10.2") is False
+    assert system.is_newer("1.10.3", "1.10.2") is True
+    assert system.is_newer("1.10.2", "1.10.2") is False
+
+
 def test_registered_uvicorn_server_is_asked_to_exit(monkeypatch):
     class FakeServer:
         should_exit = False
