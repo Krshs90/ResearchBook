@@ -433,7 +433,7 @@ def query_terms(text: str, lang: str | None = "auto") -> list[str]:
         stop = stop - _KEEP_SPANISH_CHAT
     # Câu tiếng Việt gõ không dấu: "bao" (bào), "anh" (ánh), "trong" (trồng)... trùng hư từ nên không bỏ.
     marks = unicodedata.normalize("NFD", text or "")
-    if lang in (None, "vi") and not any(ch in _VI_ONLY_MARKS or ch in "đĐ" for ch in marks):
+    if lang in (None, "vi") and not any(unicodedata.combining(ch) or ch in "đĐ" for ch in marks):
         stop = stop - _VI_UNACCENTED_KEEP
     raw_orig = re.findall(r"[A-Za-zÀ-ỹ0-9_']+", text or "")
     letters = [ch for ch in (text or "") if ch.isalpha()]
