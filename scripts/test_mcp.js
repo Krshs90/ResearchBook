@@ -400,7 +400,8 @@ async function main() {
       const nbPatch = seen.patches.find((p) => p.url === "/api/notebooks/nb2");
       const notePatch = seen.patches.find((p) => p.url !== "/api/notebooks/nb2");
       assert.deepStrictEqual(nbPatch, { url: "/api/notebooks/nb2", body: { title: "Sử Việt" } });
-      assert.strictEqual(notePatch.body.content, "Dòng đầu\n\nDòng thêm");
+      assert.strictEqual(notePatch.body.append, "Dòng thêm");
+      assert.strictEqual(notePatch.body.content, undefined);
     });
 
     const s = session(env);
