@@ -389,7 +389,7 @@ def get_source(source_id: str, db: sqlite3.Connection = Depends(get_db)):
 
 @router.patch("/sources/{source_id}", response_model=Source)
 def update_source(source_id: str, body: SourceUpdate, db: sqlite3.Connection = Depends(get_db)):
-    _get_source(db, source_id)
+    old = _get_source(db, source_id)
     changes = body.model_dump(exclude_unset=True)
     if "title" in changes and changes["title"] is None:
         raise HTTPException(422, tr("Tiêu đề không được để trống"))
@@ -397,6 +397,7 @@ def update_source(source_id: str, body: SourceUpdate, db: sqlite3.Connection = D
         if changes["enabled"] is None:
             raise HTTPException(422, tr("Giá trị bật/tắt không hợp lệ"))
         changes["enabled"] = int(changes["enabled"])
+    renamed = "title" in changes and changes["title"] != old.title
     if changes:
         cols = ", ".join(f"{k} = ?" for k in changes)  # chỉ title/enabled
         with db:
@@ -404,6 +405,16 @@ def update_source(source_id: str, body: SourceUpdate, db: sqlite3.Connection = D
                 f"UPDATE sources SET {cols}, updated_at = ? WHERE id = ?",
                 (*changes.values(), now_iso(), source_id),
             )
+            if renamed:
+                # Source title is included in embedded text; drop stale vectors so indexing refreshes them.
+                db.execute(
+                    "DELETE FROM chunk_vectors WHERE chunk_id IN (SELECT id FROM chunks WHERE source_id = ?)",
+                    (source_id,),
+                )
+    if renamed:
+        from ..retrieval.embedding import embed_in_background
+
+        embed_in_background(old.notebook_id)
     return _get_source(db, source_id)
 
 
