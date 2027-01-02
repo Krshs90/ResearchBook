@@ -382,7 +382,9 @@
         "long_context_threshold": 272000,
         "long_input": 16.0,
         "long_output": 60.0,
-        "cache_write": 10
+        "cache_write": 10,
+        "long_cached_input": 0.8,
+        "long_cache_write": 20.0
       },
       "price_note": "$8 / $40 mỗi 1M token (prompt > 272K: $16 / $60)",
       "vision": true,
@@ -410,7 +412,10 @@
         "cached_input": 0.4,
         "long_context_threshold": 272000,
         "long_input": 16.0,
-        "long_output": 60.0
+        "long_output": 60.0,
+        "cache_write": 10.0,
+        "long_cached_input": 0.8,
+        "long_cache_write": 20.0
       },
       "price_note": "$8 / $40 mỗi 1M token (prompt > 272K: $16 / $60)",
       "vision": true,
@@ -468,7 +473,10 @@
         "cached_input": 0.05,
         "long_context_threshold": 272000,
         "long_input": 2.0,
-        "long_output": 7.5
+        "long_output": 7.5,
+        "cache_write": 1.25,
+        "long_cached_input": 0.1,
+        "long_cache_write": 2.5
       },
       "price_note": "$1 / $5 mỗi 1M token vào/ra (prompt > 272K: $2 / $7.50)",
       "vision": true
@@ -553,7 +561,10 @@
         "cached_input": 0.01,
         "long_context_threshold": 272000,
         "long_input": 0.2,
-        "long_output": 0.75
+        "long_output": 0.75,
+        "cache_write": 0.125,
+        "long_cached_input": 0.02,
+        "long_cache_write": 0.25
       },
       "price_note": "$0.10 / $0.50 mỗi 1M token vào/ra",
       "cheap": true,
@@ -698,16 +709,12 @@
         "input": 5.0,
         "output": 30.0,
         "cached_input": 0.5,
-        "cache_write": 6.25,
         "long_context_threshold": 272000,
         "long_input": 10.0,
         "long_output": 45.0
       },
       "price_note": "$5 / $30 mỗi 1M token vào/ra (prompt > 272K: $10 / $45)",
-      "vision": true,
-      "options": {
-        "explicit_cache": true
-      }
+      "vision": true
     },
     {
       "provider": "openai",
@@ -728,16 +735,12 @@
         "input": 2.5,
         "output": 15.0,
         "cached_input": 0.25,
-        "cache_write": 3.125,
         "long_context_threshold": 272000,
         "long_input": 5.0,
         "long_output": 22.5
       },
       "price_note": "$2.50 / $15 mỗi 1M token vào/ra (prompt > 272K: $5 / $22.50)",
-      "vision": true,
-      "options": {
-        "explicit_cache": true
-      }
+      "vision": true
     },
     {
       "provider": "anthropic",
@@ -836,7 +839,9 @@
         "cache_write": 0.125,
         "long_context_threshold": 100000,
         "long_input": 0.5,
-        "long_output": 2.5
+        "long_output": 2.5,
+        "long_cached_input": 0.05,
+        "long_cache_write": 0.625
       },
       "price_note": "$0.10 / $0.50 mỗi 1M token (prompt ≤ 100K)",
       "cheap": true,
@@ -1337,7 +1342,9 @@
         "long_context_threshold": 272000,
         "long_input": 16.0,
         "long_output": 60.0,
-        "cache_write": 10
+        "cache_write": 10,
+        "long_cached_input": 0.8,
+        "long_cache_write": 20.0
       },
       "price_note": "$8 / $40 mỗi 1M token (prompt > 272K: $16 / $60)",
       "vision": true
@@ -1519,7 +1526,10 @@
         "cached_input": 0.01,
         "long_context_threshold": 100000,
         "long_input": 0.5,
-        "long_output": 2.5
+        "long_output": 2.5,
+        "cache_write": 0.125,
+        "long_cached_input": 0.05,
+        "long_cache_write": 0.625
       },
       "price_note": "$0.10 / $0.50 mỗi 1M token (prompt ≤ 100K)",
       "cheap": true,

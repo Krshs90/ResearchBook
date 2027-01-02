@@ -35,6 +35,8 @@ class Price:
     long_context_threshold: int | None = None
     long_input: float | None = None
     long_output: float | None = None
+    long_cached_input: float | None = None
+    long_cache_write: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {k: v for k, v in self.__dict__.items() if v is not None}
@@ -70,6 +72,8 @@ def parse_price(raw: Any) -> tuple[Price | None, str | None]:
             long_context_threshold=threshold,
             long_input=num("long_input"),
             long_output=num("long_output"),
+            long_cached_input=num("long_cached_input"),
+            long_cache_write=num("long_cache_write"),
         ), None
     except ValueError as exc:
         return None, exc.args[0] if exc.args and isinstance(exc.args[0], Msg) else str(exc)
@@ -84,8 +88,10 @@ def estimate_cost(price: Price | None, input_tokens: int, output_tokens: int,
     out_rate = price.long_output if long and price.long_output is not None else price.output
     cached = max(0, min(cached_input_tokens, input_tokens))
     written = max(0, min(cache_write_tokens, input_tokens - cached))
-    cached_rate = price.cached_input if price.cached_input is not None else in_rate
-    write_rate = price.cache_write if price.cache_write is not None else in_rate
+    cached_rate = (price.long_cached_input if long and price.long_cached_input is not None
+                   else price.cached_input if price.cached_input is not None else in_rate)
+    write_rate = (price.long_cache_write if long and price.long_cache_write is not None
+                  else price.cache_write if price.cache_write is not None else in_rate)
     cost = ((input_tokens - cached - written) * in_rate + cached * cached_rate
             + written * write_rate + output_tokens * out_rate) / PER
     return round(cost, 6)
