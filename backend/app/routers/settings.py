@@ -361,9 +361,8 @@ async def add_custom_model(provider_id: str, body: CustomModelCreate, registry: 
             try:
                 remote = await asyncio.wait_for(provider.list_remote_models(), 15)
                 match = next((m for m in remote if m.get("model") == name), None)
-                ctx = match.get("context_window") if match else None
-                if isinstance(ctx, int) and ctx > 0:
-                    item["context_window"] = ctx
+                if match:
+                    _set_model_limits(item, match)
             except Exception:  # noqa: BLE001 - cổng có thể không hỗ trợ /models
                 pass
     try:
@@ -374,6 +373,15 @@ async def add_custom_model(provider_id: str, body: CustomModelCreate, registry: 
         current = [m.id for m in registry.picked(provider_id)]
         ai_config.set_picked(provider_id, current + [f"{provider_id}:{name}"])
     return _provider_out(registry, provider_id)
+
+
+def _set_model_limits(item: dict, info: dict, context_window: int | None = None) -> None:
+    ctx = context_window or info.get("context_window")
+    if isinstance(ctx, int) and ctx > 0:
+        item["context_window"] = ctx
+    out = info.get("max_output_tokens")
+    if isinstance(out, int) and not isinstance(out, bool) and out > 0:
+        item["max_output_tokens"] = min(out, 64_000)
 
 
 def _custom_item(provider_id: str, name: str, body: CustomModelCreate, info: dict) -> dict:
@@ -402,12 +410,7 @@ def _custom_item(provider_id: str, name: str, body: CustomModelCreate, info: dic
         "reasoning_levels": levels,
         "default_reasoning": "low" if "low" in levels else (levels[0] if levels else None),
     }
-    ctx = body.context_window or info.get("context_window")
-    if isinstance(ctx, int) and ctx > 0:
-        item["context_window"] = ctx
-    out = info.get("max_output_tokens")
-    if isinstance(out, int) and out > 0:
-        item["max_output_tokens"] = min(out, 64_000)
+    _set_model_limits(item, info, body.context_window)
     if isinstance(info.get("price"), dict):
         item["price"] = info["price"]
     if info.get("vision"):
@@ -605,9 +608,7 @@ async def create_custom_provider(body: CustomProviderIn, registry: ModelRegistry
     if result.tested_model:
         first_item = {"provider": pid, "model": result.tested_model, "label": result.tested_model,
                       "supports_reasoning": False, "reasoning_levels": []}
-        ctx = (remote_map.get(result.tested_model) or {}).get("context_window")
-        if isinstance(ctx, int) and ctx > 0:
-            first_item["context_window"] = ctx
+        _set_model_limits(first_item, remote_map.get(result.tested_model, {}))
         ai_config.add_custom(first_item)
     return _provider_out(registry, pid)
 
@@ -678,9 +679,7 @@ async def import_models(provider_id: str, body: ImportModelsIn, registry: ModelR
         info = remote[name]
         item = {"provider": provider_id, "model": name, "label": str(info.get("label") or name),
                 "supports_reasoning": False, "reasoning_levels": []}
-        ctx = info.get("context_window")
-        if isinstance(ctx, int) and ctx > 0:
-            item["context_window"] = ctx
+        _set_model_limits(item, info)
         try:
             ai_config.add_custom(item)
         except ValueError:
