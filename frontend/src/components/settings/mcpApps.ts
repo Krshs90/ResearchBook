@@ -62,7 +62,7 @@ export interface ManualConfig {
 
 const FILES: Record<Exclude<McpAppId, "claude-code" | "other">, Record<McpOs, string>> = {
   "claude-desktop": {
-    win: "%APPDATA%\\Claude\\claude_desktop_config.json",
+    win: "Settings → Developer → Edit Config",
     mac: "~/Library/Application Support/Claude/claude_desktop_config.json",
     linux: "~/.config/Claude/claude_desktop_config.json",
   },

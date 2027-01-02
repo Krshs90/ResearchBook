@@ -1996,6 +1996,31 @@ function antigravityFile(home) {
   return !fs.existsSync(path.dirname(file)) && fs.existsSync(legacy) ? legacy : file;
 }
 
+/** Claude Desktop trên Windows: bản đóng gói mới dùng %LOCALAPPDATA%\Claude-Data\claude_*, bản cũ dùng %APPDATA%\Claude. */
+function claudeDesktopFile(home, platform = process.platform, env = process.env) {
+  if (platform === "win32") {
+    const localAppData = env.LOCALAPPDATA || path.join(home, "AppData", "Local");
+    const dataRoot = path.join(localAppData, "Claude-Data");
+    try {
+      const dirs = fs
+        .readdirSync(dataRoot, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && /^claude_/i.test(d.name))
+        .map((d) => path.join(dataRoot, d.name))
+        .sort();
+      const withConfig = dirs.find((d) => fs.existsSync(path.join(d, "claude_desktop_config.json")));
+      if (withConfig) return path.join(withConfig, "claude_desktop_config.json");
+      if (dirs.length) return path.join(dirs[0], "claude_desktop_config.json");
+    } catch {
+    }
+    const appData = env.APPDATA || path.join(home, "AppData", "Roaming");
+    return path.join(appData, "Claude", "claude_desktop_config.json");
+  }
+  if (platform === "darwin") {
+    return path.join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json");
+  }
+  return path.join(home, ".config", "Claude", "claude_desktop_config.json");
+}
+
 function printConfig(which, t = plain) {
   const node = process.execPath;
   const script = path.join(__dirname, "rsbook.js");
@@ -2008,13 +2033,7 @@ function printConfig(which, t = plain) {
   }
   const q = (s) => (/[\s"]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s);
   const home = os.homedir();
-  const isMac = process.platform === "darwin";
-  const isWin = process.platform === "win32";
-  const desktopFile = isWin
-    ? path.join(process.env.APPDATA || path.join(home, "AppData", "Roaming"), "Claude", "claude_desktop_config.json")
-    : isMac
-      ? path.join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
-      : path.join(home, ".config", "Claude", "claude_desktop_config.json");
+  const desktopFile = claudeDesktopFile(home);
   const mcpServers = JSON.stringify({ mcpServers: { researchbook: serverJson } }, null, 2);
   const sections = {
     "claude-code": [t("Claude Code - chạy lệnh này trong Terminal:"), `claude mcp add researchbook --scope user -- ${q(node)} ${q(script)} mcp`],
@@ -2060,14 +2079,8 @@ function vscodeUserDir(home) {
 
 function installTargets() {
   const home = os.homedir();
-  const appData = process.env.APPDATA || path.join(home, "AppData", "Roaming");
-  const desktopDir = IS_WIN
-    ? path.join(appData, "Claude")
-    : process.platform === "darwin"
-      ? path.join(home, "Library", "Application Support", "Claude")
-      : path.join(home, ".config", "Claude");
   return {
-    "claude-desktop": { file: path.join(desktopDir, "claude_desktop_config.json"), key: "mcpServers", restart: "Claude Desktop" },
+    "claude-desktop": { file: claudeDesktopFile(home), key: "mcpServers", restart: "Claude Desktop" },
     cursor: { file: path.join(home, ".cursor", "mcp.json"), key: "mcpServers", restart: "Cursor" },
     antigravity: { file: antigravityFile(home), key: "mcpServers", restart: "Antigravity" },
     gemini: { file: path.join(home, ".gemini", "settings.json"), key: "mcpServers", restart: "Gemini CLI" },
@@ -2240,4 +2253,4 @@ function installConfig(which, t = plain) {
   return 0;
 }
 
-module.exports = { run, printConfig, installConfig, TOOLS, PROMPTS };
+module.exports = { run, printConfig, installConfig, claudeDesktopFile, TOOLS, PROMPTS };

@@ -766,6 +766,7 @@
  "Mở tệp {file}, dán đoạn dưới đây rồi mở lại ứng dụng.": "Open {file}, paste the text below, then restart the app.",
  "Mở từ điện thoại": "Phone access",
  "Mở {app} mới rồi gõ /mcp, researchbook hiện trong danh sách": "Start a new {app} session and type /mcp: researchbook is in the list",
+ "Mở {menu} trong Claude Desktop, dán đoạn dưới đây rồi mở lại ứng dụng.": "Open {menu} in Claude Desktop, paste the snippet below, then restart the app.",
  "Mở được cả khi không có mạng. Đây là lựa chọn mặc định.": "Works without an internet connection. This is the default.",
  "Mục cài đặt": "Settings sections",
  "Mục tiêu, thuật ngữ, câu hỏi ôn & đáp án": "Objectives, key terms, review questions & answers",
