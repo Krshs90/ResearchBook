@@ -16,7 +16,7 @@
     "options.fallbacks (Anthropic): \"default\" = tự chuyển sang model dự phòng khi bộ lọc an toàn từ chối. options.show_thinking: false = không xin tóm tắt suy luận. options.explicit_cache (OpenAI GPT-5.6+): true = đánh dấu cache phần nguồn.",
     "Model không có mức off (vd. Claude Opus 5.6, Claude Sonnet 5.6, GPT-6.1 Sol, Gemini 3.8 Flash) là vì hãng không cho tắt suy luận ở model đó.",
     "options.max_request_tokens: giới hạn token MỖI REQUEST của gói bạn dùng (Groq miễn phí: 8000 token/phút). App tự gửi ít nguồn hơn cho vừa. Nếu bạn dùng gói trả phí của Groq, xoá dòng này để dùng đủ context 131K.",
-    "price (tuỳ chọn, USD cho 1 triệu token): {\"input\", \"output\", \"cached_input\"?, \"cache_write\"?, \"long_context_threshold\"?, \"long_input\"?, \"long_output\"?}. Dùng để ước tính chi phí và tính ngân sách. Cập nhật ngày 16/12/2026 (Claude: 22/12/2026). Giá OpenRouter thay đổi theo nhà cung cấp. DeepSeek dùng giá cao điểm, thấp điểm bằng một nửa."
+    "price (tuỳ chọn, USD cho 1 triệu token): {\"input\", \"output\", \"cached_input\"?, \"cache_write\"?, \"long_context_threshold\"?, \"long_input\"?, \"long_output\"?, \"changes\"?}. changes: giá mới từ một ngày, vd. [{\"from\": \"2027-01-12\", \"cache_write\": 3.75}] (chỉ ghi giá thay đổi). Dùng để ước tính chi phí và tính ngân sách. Cập nhật ngày 16/12/2026 (Claude: 22/12/2026). Giá OpenRouter thay đổi theo nhà cung cấp. DeepSeek dùng giá cao điểm, thấp điểm bằng một nửa."
   ],
   "default": null,
   "studio_default": null,
@@ -39,7 +39,13 @@
       "price": {
         "input": 1.5,
         "output": 7.5,
-        "cached_input": 0.075
+        "cached_input": 0.075,
+        "changes": [
+          {
+            "from": "2027-01-12",
+            "cache_write": 1.875
+          }
+        ]
       },
       "vision": true,
       "price_note": "$1.50 / $7.50 mỗi 1M token vào/ra; có gói miễn phí"
@@ -61,7 +67,13 @@
       "price": {
         "input": 3.0,
         "output": 15.0,
-        "cached_input": 0.15
+        "cached_input": 0.15,
+        "changes": [
+          {
+            "from": "2027-01-12",
+            "cache_write": 3.75
+          }
+        ]
       },
       "price_note": "$3 / $15 mỗi 1M token; chỉ gói trả phí; implicit cache",
       "vision": true
@@ -83,7 +95,13 @@
       "price": {
         "input": 1.5,
         "output": 7.5,
-        "cached_input": 0.075
+        "cached_input": 0.075,
+        "changes": [
+          {
+            "from": "2027-01-12",
+            "cache_write": 1.875
+          }
+        ]
       },
       "price_note": "$1.50 / $7.50 mỗi 1M token vào/ra; có gói miễn phí",
       "vision": true
@@ -105,7 +123,13 @@
       "price": {
         "input": 4,
         "output": 20,
-        "cached_input": 0.2
+        "cached_input": 0.2,
+        "changes": [
+          {
+            "from": "2027-01-12",
+            "cache_write": 5.0
+          }
+        ]
       },
       "price_note": "$4 / $20 mỗi 1M token (chỉ gói trả phí)",
       "vision": true
@@ -127,7 +151,13 @@
       "price": {
         "input": 4,
         "output": 20,
-        "cached_input": 0.2
+        "cached_input": 0.2,
+        "changes": [
+          {
+            "from": "2027-01-12",
+            "cache_write": 5.0
+          }
+        ]
       },
       "price_note": "$4 / $20 mỗi 1M token (chuyển sang Gemini 4 Carbon từ 15/12/2026)",
       "vision": true

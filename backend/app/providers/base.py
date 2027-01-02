@@ -237,6 +237,9 @@ class HTTPProvider(LLMProvider):
     def parse_events(self, events: AsyncIterator[SSEEvent], model: str) -> AsyncIterator[StreamEvent]:
         """Đổi luồng SSE của hãng thành StreamEvent. Lỗi giữa luồng: raise self.abort(...)."""
 
+    def complete_usage(self, usage: Usage, model: ModelInfo) -> None:
+        """Bổ sung số token mà hãng tính tiền nhưng không báo về (sau MỖI lần gọi). Mặc định: không có."""
+
     def classify_http_error(
         self, status: int, payload: Any, raw: str, model: str, retry_after: float | None
     ) -> ProviderError:
@@ -330,6 +333,8 @@ class HTTPProvider(LLMProvider):
                             async for event in self.parse_events(iter_sse(lines), model_name):
                                 if event.type in ("token", "thinking"):
                                     produced = True
+                                elif event.type == "usage" and event.usage:
+                                    self.complete_usage(event.usage, info)
                                 yield event
                             return
             except _Abort as exc:

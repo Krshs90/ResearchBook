@@ -1,6 +1,8 @@
 {
  "\"price\" phải là object {example}": "\"price\" doit être un objet {example}",
  "\"{field}\" là bắt buộc": "\"{field}\" est obligatoire",
+ "\"{field}\" phải là danh sách {example}": "\"{field}\" doit être une liste {example}",
+ "\"{field}\" phải là ngày dạng YYYY-MM-DD": "\"{field}\" doit être une date au format YYYY-MM-DD",
  "\"{field}\" phải là số >= 0 (USD / 1 triệu token)": "\"{field}\" doit être un nombre >= 0 (USD par million de tokens)",
  "\"{field}\" phải là số nguyên dương": "\"{field}\" doit être un entier positif",
  "$0.05 / $0.25 mỗi 1M token (Global Standard), cache $0.005; đầu vào tối đa 922K token": "$0.05 / $0.25 par 1M tokens (Global Standard), cache $0.005 ; entrée maximale de 922K tokens",

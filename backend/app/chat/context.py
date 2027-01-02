@@ -37,7 +37,7 @@ def _cache_hint(model: ModelInfo, mode: str, source_tokens: int) -> str | None:
     """Giải thích ngắn về prompt cache khi gửi toàn bộ nguồn (để người dùng hiểu chi phí)."""
     if mode != "full" or source_tokens < 1024 or not settings.prompt_cache:
         return None
-    price = model.price
+    price = model.price.on() if model.price else None
     if price and price.cached_input is not None and price.input > 0:
         save = 1 - price.cached_input / price.input
         return tr("Nguồn được gửi giống nhau mỗi câu hỏi nên hãng cache lại: từ câu thứ 2 (trong vài "

@@ -1,6 +1,8 @@
 {
  "\"price\" phải là object {example}": "\"price\" 必须是对象 {example}",
  "\"{field}\" là bắt buộc": "\"{field}\" 为必填项",
+ "\"{field}\" phải là danh sách {example}": "\"{field}\" 必须是列表 {example}",
+ "\"{field}\" phải là ngày dạng YYYY-MM-DD": "\"{field}\" 必须是 YYYY-MM-DD 格式的日期",
  "\"{field}\" phải là số >= 0 (USD / 1 triệu token)": "\"{field}\" 必须是 >= 0 的数字（美元 / 每百万 token）",
  "\"{field}\" phải là số nguyên dương": "\"{field}\" 必须是正整数",
  "$0.05 / $0.25 mỗi 1M token (Global Standard), cache $0.005; đầu vào tối đa 922K token": "每 1M token $0.05 / $0.25（Global Standard），缓存 $0.005；最大输入 922K token",

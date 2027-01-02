@@ -32,7 +32,7 @@ def pick_low_cost_model(registry, provider: str | None = None):
         key=lambda m: (
             not m.cheap,
             "off" not in m.reasoning_levels and m.supports_reasoning,
-            m.price.input if m.price else 1.0,
+            m.price.on().input if m.price else 1.0,
         ),
     )
 
