@@ -18,12 +18,19 @@ from .embedding import EmbeddingRetriever, get_embedder
 from .lexical import LexicalRetriever
 
 
-def default_retrievers(conn: sqlite3.Connection | None = None, scope: Scope | None = None) -> list[Retriever]:
+def default_retrievers(
+    conn: sqlite3.Connection | None = None,
+    scope: Scope | None = None,
+    *,
+    local_only: bool = False,
+) -> list[Retriever]:
     out: list[Retriever] = [LexicalRetriever()]
     if conn is not None and scope is not None:
         from .choice import for_notebook
 
-        embedder = for_notebook(conn, scope.notebook_id, source_ids=scope.source_ids).searcher
+        embedder = for_notebook(
+            conn, scope.notebook_id, source_ids=scope.source_ids, local_only=local_only
+        ).searcher
     else:
         embedder = get_embedder()
         if embedder is not None and not getattr(embedder, "ready", lambda: True)():
