@@ -665,8 +665,9 @@ def _embed_once(notebook_id: str, given: Embedder | LocalEmbedder | None, max_ch
                     blobs = [to_half(b) for b in blobs]
                 with conn:
                     conn.executemany(
-                        "INSERT OR REPLACE INTO chunk_vectors (chunk_id, model, vector, half) VALUES (?, ?, ?, ?)",
-                        [(r["id"], embedder.key, b, int(half)) for r, b in zip(rows, blobs)],
+                        "INSERT OR REPLACE INTO chunk_vectors (chunk_id, model, vector, half)"
+                        " SELECT c.id, ?, ?, ? FROM chunks c WHERE c.id = ? AND c.source_id = ? AND c.content = ?",
+                        [(embedder.key, b, int(half), r["id"], r["source_id"], r["content"]) for r, b in zip(rows, blobs)],
                     )
                 if not free:  # chạy trên máy: miễn phí, không ghi vào nhật ký chi phí
                     price = embedder.price_per_m
