@@ -20,6 +20,9 @@ from .base import ExtractedDoc, IngestError, clean_text, has_meaningful_text
 _WS = re.compile(r"\s+")
 _SUP_MAP = str.maketrans("0123456789+-=()n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ")
 _SUB_MAP = str.maketrans("0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎")
+# Chỉ số trên / dưới là biểu thức ("n+1", "-x"): không có ký tự Unicode tương ứng thì ghi ^ / _. Chữ thường
+# ("4th", "1er", chú thích "[1]") giữ nguyên như chữ trong dòng.
+_SCRIPT_EXPR = re.compile(r"[\w.,]*[+\-=][\w.,+\-=]*")
 _HEADINGS = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 5, "h6": 6}
 _BLOCKS = frozenset(
     "p div section article main header footer nav aside blockquote figure figcaption address dd dt dl ul ol "
@@ -65,6 +68,16 @@ def _wrap(text: str, bold: bool, italic: bool) -> str:
     elif italic:
         core = f"*{core}*"
     return f"{lead}{core}{trail}"
+
+
+def _math_text(el) -> str:
+    """Chữ của công thức MathML, bỏ bản LaTeX / mã kèm theo (<annotation>) để công thức không lặp hai lần."""
+    parts = [el.text or ""]
+    for child in el:
+        if local_name(child) not in ("", "annotation", "annotation-xml"):
+            parts.append(_math_text(child))
+        parts.append(child.tail or "")
+    return "".join(parts)
 
 
 class _Writer:
@@ -157,18 +170,19 @@ class _Writer:
             self.buf.append("\n")
             return
         if name == "math":
-            text = " ".join("".join(el.itertext()).split())
+            text = " ".join(_math_text(el).split())
             if text:
                 self.buf.append(text)
             return
-        if name == "sup":
-            inner = "".join(el.itertext())
-            self.buf.append(inner.translate(_SUP_MAP) if all(c in "0123456789+-=()n" for c in inner) else f"^{inner}")
-            return
-        if name == "sub":
-            inner = "".join(el.itertext())
-            self.buf.append(inner.translate(_SUB_MAP) if all(c in "0123456789+-=()" for c in inner) else f"_{inner}")
-            return
+        if name in ("sup", "sub"):
+            inner = "".join(el.itertext()).strip().replace("−", "-")
+            table, mark = (_SUP_MAP, "^") if name == "sup" else (_SUB_MAP, "_")
+            if inner and all(ord(c) in table for c in inner):
+                self.buf.append(inner.translate(table))
+                return
+            if _SCRIPT_EXPR.fullmatch(inner):
+                self.buf.append(f"{mark}{inner}")
+                return
         if name == "hr":
             self.flush()
             return
