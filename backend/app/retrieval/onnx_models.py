@@ -394,14 +394,42 @@ def embed_texts(m: OnnxModel, texts: Sequence[str]) -> tuple[list[list[float]], 
 
 
 def rerank_scores(m: OnnxModel, query: str, docs: Sequence[str]) -> tuple[list[float], int]:
+    if not docs:
+        return [], 0
     _, tok, _ = _load(m)
-    encodings = tok.encode_batch([(query, d) for d in docs])
-    tokens = sum(len(e.ids) for e in encodings)
+    raw = _encode_untruncated(tok, m.max_tokens, [(query, d) for d in docs])
+    work_enc: list[Any] = []
+    owner: list[int] = []
+    q_budget: int | None = None
+    for i, (doc, enc) in enumerate(zip(docs, raw)):
+        if len(enc.ids) <= m.max_tokens:
+            work_enc.append(enc)
+            owner.append(i)
+            continue
+        if q_budget is None:
+            q_len = len(tok.encode(query, add_special_tokens=True).ids)
+            q_budget = max(16, m.max_tokens - q_len - 2)
+        d_ids = _encode_raw_ids(tok, m.max_tokens, doc)
+        spans = _token_windows(d_ids, q_budget)
+        if not spans:
+            work_enc.append(tok.encode(query, doc))
+            owner.append(i)
+            continue
+        pairs = [(query, tok.decode(list(span), skip_special_tokens=True)) for span in spans]
+        for wenc in tok.encode_batch(pairs):
+            work_enc.append(wenc)
+            owner.append(i)
+    tokens = sum(len(e.ids) for e in work_enc)
     scores = [0.0] * len(docs)
-    for group in _batches([len(e.ids) for e in encodings]):
-        logits = _run(m, [encodings[i] for i in group]).reshape(len(group), -1)[:, 0]
-        for row, i in enumerate(group):
-            scores[i] = 1.0 / (1.0 + math.exp(-float(logits[row])))
+    seen = [False] * len(docs)
+    for group in _batches([len(e.ids) for e in work_enc]):
+        logits = _run(m, [work_enc[i] for i in group]).reshape(len(group), -1)[:, 0]
+        for row, wi in enumerate(group):
+            prob = 1.0 / (1.0 + math.exp(-float(logits[row])))
+            di = owner[wi]
+            if not seen[di] or prob > scores[di]:
+                scores[di] = prob
+                seen[di] = True
     return scores, tokens
 
 
