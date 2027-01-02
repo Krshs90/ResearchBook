@@ -60,3 +60,18 @@ def test_chapter_includes_subsections_until_next_chapter(notebook):
         assert [r["heading"] for r in rows32] == ["3.2 Results"]
     finally:
         db.close()
+
+
+def test_heading_used_twice_in_a_source_reads_both_places(notebook):
+    db = connect()
+    try:
+        heads = ["Luật A", "Điều 5", "Điều 6", "Luật B", "Điều 5", "Điều 6"]
+        _insert_source(db, notebook["id"], "Tập luật", [(h, f"Nội dung {i}.") for i, h in enumerate(heads)],
+                       full_text="\n\n".join(f"# {h}\n\nNội dung {i}." for i, h in enumerate(heads)))
+        scope, _ = resolve_scope(db, notebook["id"])
+        focus = find_focus(db, scope, "Điều 5 nói gì?")
+        rows = select_focus_chunks(db, focus, 5000, {}, _CHUNK_COLUMNS)
+        assert [r["content"] for r in rows] == ["Nội dung 1.", "Nội dung 4."]
+        assert focus_tokens(db, focus) == sum(r["token_estimate"] for r in rows)
+    finally:
+        db.close()

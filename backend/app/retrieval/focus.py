@@ -36,6 +36,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..services.vi_text import HAN_CLASS
@@ -483,6 +484,7 @@ def tokens(text: str) -> list[str]:
     tương tự ("capítulo dos" -> capitulo 2, "tercer capítulo" / "3.er capítulo" -> capitulo 3, "4.ª parte" ->
     parte 4); tiếng Đức ("Kapitel drei" / "drittes Kapitel" / "3. Kapitel" -> kapitel 3, "II. Teil" -> teil 2); tiếng
     Trung: mỗi chữ Hán một từ, "第三章" / "第3章" -> 章 3, "第二部分" -> 部分 2 (_zh_pass)."""
+    text = unicodedata.normalize("NFC", text or "")  # macOS hay gửi dấu tách rời (NFD): "phân tử" vẫn phải nhận ra dấu
     accented = _looks_accented_vi(text)
     orig = _orig_tokens(text) if accented else []
     raw = _TOKEN.findall(fold(text))
@@ -616,7 +618,8 @@ def _heading_rank(heading: str, md_levels: dict[str, int]) -> int:
 
 
 def _section_rows(conn: sqlite3.Connection, source_id: str, heading: str, columns: str) -> list[sqlite3.Row]:
-    """Lấy các đoạn thuộc mục `heading`, gồm cả các mục con cho tới tiêu đề cùng cấp hoặc cao hơn kế tiếp."""
+    """Lấy các đoạn thuộc mục `heading`, gồm cả các mục con cho tới tiêu đề cùng cấp hoặc cao hơn kế tiếp.
+    Tiêu đề lặp lại trong nguồn (vd. "Điều 5" của nhiều luật gộp chung một tệp): đọc mọi chỗ có tiêu đề đó."""
     all_rows = conn.execute(
         f"SELECT {columns} FROM chunks c JOIN sources s ON s.id = c.source_id"
         f" WHERE c.source_id = ? ORDER BY c.position",
@@ -624,19 +627,17 @@ def _section_rows(conn: sqlite3.Connection, source_id: str, heading: str, column
     ).fetchall()
     md_levels = _heading_levels(conn, source_id)
     target = " ".join((heading or "").split())
-    start_idx = next((i for i, r in enumerate(all_rows) if " ".join((r["heading"] or "").split()) == target), None)
-    if start_idx is None:
-        return []
-    start_rank = _heading_rank(all_rows[start_idx]["heading"] or "", md_levels)
-    out: list[sqlite3.Row] = [all_rows[start_idx]]
-    for r in all_rows[start_idx + 1:]:
+    start_rank = _heading_rank(target, md_levels)
+    out: list[sqlite3.Row] = []
+    inside = False
+    for r in all_rows:
         h = " ".join((r["heading"] or "").split())
-        if not h:
+        if h == target:
+            inside = True
+        elif h and inside and _heading_rank(h, md_levels) <= start_rank:
+            inside = False
+        if inside:
             out.append(r)
-            continue
-        if h != target and _heading_rank(h, md_levels) <= start_rank:
-            break
-        out.append(r)
     return out
 
 
@@ -725,7 +726,10 @@ _RANGE_EXPR = re.compile(r"(\d{1,3})\s*(?:[-–—]|\b(?:den|to|bis|a)\b)\s*(\d{
 def _expand_focus_query(query: str) -> str:
     """Mở rộng danh sách / khoảng số chương trong câu hỏi: 'chương 1, 2 và 3' -> 'chương 1 chương 2 chương 3',
     'chương 1-3' -> 'chương 1 chương 2 chương 3', 'chapters 1 and 3' -> 'chapter 1 chapter 3'."""
-    folded = fold(query)
+    text = unicodedata.normalize("NFC", query or "")
+    folded = fold(text)
+    if len(folded) != len(text):  # "3. Kapitel", "ß"...: bỏ dấu làm đổi độ dài, không đối chiếu được từng ký tự
+        text = folded
 
     def repl_list(m: re.Match) -> str:
         word = _PLURAL_STRUCTURE.get(m.group(1), m.group(1))
@@ -746,9 +750,22 @@ def _expand_focus_query(query: str) -> str:
         unique = list(dict.fromkeys(nums))
         return " ".join(f"{word} {n}" for n in unique)
 
-    out = _FOCUS_LIST.sub(repl_list, folded)
-    out = _FOCUS_SINGLE_PLURAL.sub(lambda m: f"{_PLURAL_STRUCTURE[m.group(1)]} {m.group(2)}", out)
-    return out
+    def expand(pattern: re.Pattern[str], repl: Callable[[re.Match], str]) -> None:
+        """Tìm trên bản bỏ dấu nhưng thay trong câu gốc: chữ quanh đó giữ dấu để tokens() phân biệt "phân tử" / "phần tư"."""
+        nonlocal text, folded
+        kept: list[str] = []
+        plain: list[str] = []
+        pos = 0
+        for m in pattern.finditer(folded):
+            new = repl(m)
+            kept += [text[pos:m.start()], new]
+            plain += [folded[pos:m.start()], new]
+            pos = m.end()
+        text, folded = "".join(kept) + text[pos:], "".join(plain) + folded[pos:]
+
+    expand(_FOCUS_LIST, repl_list)
+    expand(_FOCUS_SINGLE_PLURAL, lambda m: f"{_PLURAL_STRUCTURE[m.group(1)]} {m.group(2)}")
+    return text
 
 
 def find_focus(conn: sqlite3.Connection, scope: Scope, query: str) -> Focus:
