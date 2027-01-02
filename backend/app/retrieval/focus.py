@@ -437,6 +437,44 @@ def _number_at(toks: list[str], i: int) -> tuple[int, int] | None:
     return (num[0], num[1]) if num else None
 
 
+_VI_ACCENT_CHAR = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]", re.I)
+_VI_TRAILING_AMBIG_NUM = frozenset({"tu", "sau", "nam"})
+_VI_STRUCT_STRICT = {"phan": "phần", "tuan": "tuần"}
+_VI_NUM_STRICT = {"tu": "tư", "bon": "bốn", "sau": "sáu", "nam": "năm"}
+_VI_AFTER_NUM_OK = frozenset({"noi", "la", "trinh", "co", "viet", "de", "gioi", "tom", "nhu", "ke", "giai", "ve"})
+
+
+def _looks_accented_vi(text: str) -> bool:
+    return bool(_VI_ACCENT_CHAR.search(text or ""))
+
+
+def _orig_tokens(text: str) -> list[str]:
+    return re.findall(r"[^\W_]+", (text or "").lower())
+
+
+def _is_ambiguous_false_positive(raw: list[str], orig: list[str], i: int, accented: bool) -> bool:
+    if i <= 0:
+        return False
+    prev_f = raw[i - 1]
+    cur_f = raw[i]
+    nxt_f = raw[i + 1] if i + 1 < len(raw) else ""
+    # French "un peu" / Spanish "un poco"
+    if cur_f == "un" and nxt_f in ("peu", "poco"):
+        return True
+    if prev_f not in _VI_STRUCT_STRICT and cur_f not in _VI_TRAILING_AMBIG_NUM:
+        return False
+    if accented and len(orig) == len(raw):
+        prev_o, cur_o = orig[i - 1], orig[i]
+        if prev_f in _VI_STRUCT_STRICT and prev_o != _VI_STRUCT_STRICT[prev_f]:
+            return True
+        if cur_f in _VI_NUM_STRICT and cur_o != _VI_NUM_STRICT[cur_f]:
+            return True
+    elif not accented and cur_f in _VI_TRAILING_AMBIG_NUM:
+        if nxt_f and nxt_f not in _VI_AFTER_NUM_OK:
+            return True
+    return False
+
+
 def tokens(text: str) -> list[str]:
     """Âm tiết đã chuẩn hoá: bỏ dấu, viết thường; số sau một từ chỉ cấu trúc ("chương", "điều", "part"...)
     quy về chữ số ("chương mười hai" -> chuong 12, "phần IV" -> phan 4, "chapter two" -> chapter 2,
@@ -445,6 +483,8 @@ def tokens(text: str) -> list[str]:
     tương tự ("capítulo dos" -> capitulo 2, "tercer capítulo" / "3.er capítulo" -> capitulo 3, "4.ª parte" ->
     parte 4); tiếng Đức ("Kapitel drei" / "drittes Kapitel" / "3. Kapitel" -> kapitel 3, "II. Teil" -> teil 2); tiếng
     Trung: mỗi chữ Hán một từ, "第三章" / "第3章" -> 章 3, "第二部分" -> 部分 2 (_zh_pass)."""
+    accented = _looks_accented_vi(text)
+    orig = _orig_tokens(text) if accented else []
     raw = _TOKEN.findall(fold(text))
     if any(t >= "\u3000" for t in raw):
         raw = _zh_pass(raw)
@@ -452,11 +492,12 @@ def tokens(text: str) -> list[str]:
     i = 0
     while i < len(raw):
         if out and out[-1] in STRUCTURE_WORDS:
-            num = _parse_number(raw, i) if out[-1] not in _ES_DIGITS_ONLY else _es_digits(raw, i)
-            if num is not None:
-                out.append(str(num[0]))
-                i += num[1]
-                continue
+            if not _is_ambiguous_false_positive(raw, orig, i, accented):
+                num = _parse_number(raw, i) if out[-1] not in _ES_DIGITS_ONLY else _es_digits(raw, i)
+                if num is not None:
+                    out.append(str(num[0]))
+                    i += num[1]
+                    continue
         near = raw[i] not in STRUCTURE_WORDS and any(_tok(raw, i + k) in _LATIN_STRUCTURE for k in (1, 2, 3, 4))
         num = _parse_number(raw, i) if near else None
         if num is not None and num[2] and _tok(raw, i + num[1]) in _LATIN_STRUCTURE:
