@@ -38,8 +38,8 @@ export default function SourceViewer({
   // Tách khối một lần cho mỗi văn bản (nguồn dài vài trăm nghìn ký tự).
   const blocks = useMemo(() => parseBlocks(text), [text]);
 
-  const hlStart = hl ? Math.max(0, Math.min(hl.start, text.length)) : -1;
-  const hlEnd = hl ? Math.max(hlStart, Math.min(hl.end, text.length)) : -1;
+  const hlStart = hl ? codePointToUtf16(text, hl.start) : -1;
+  const hlEnd = hl ? Math.max(hlStart, codePointToUtf16(text, hl.end)) : -1;
 
   useEffect(() => {
     if (!hl || !content.data) return;
@@ -64,8 +64,9 @@ export default function SourceViewer({
     if (!pages.length || !blocks.length) return map;
     let bi = 0;
     for (const p of [...pages].sort((a, b) => a.offset - b.offset)) {
-      while (bi + 1 < blocks.length && blocks[bi + 1].start <= p.offset) bi++;
-      const idx = blocks[bi].start >= p.offset || bi + 1 >= blocks.length ? bi : bi + 1;
+      const off = codePointToUtf16(text, p.offset);
+      while (bi + 1 < blocks.length && blocks[bi + 1].start <= off) bi++;
+      const idx = blocks[bi].start >= off || bi + 1 >= blocks.length ? bi : bi + 1;
       if (!map.has(idx)) map.set(idx, p);
     }
     return map;
@@ -214,6 +215,19 @@ function renderPieces(pieces: Piece[], text: string, hlStart: number, hlEnd: num
     }
   });
   return out;
+}
+
+/** Backend đếm vị trí theo code point Python; JS cắt chuỗi theo UTF-16 nên emoji chiếm 2 đơn vị. */
+function codePointToUtf16(text: string, target: number): number {
+  if (target <= 0) return 0;
+  let cp = 0;
+  let i = 0;
+  while (i < text.length && cp < target) {
+    const code = text.codePointAt(i)!;
+    i += code > 0xffff ? 2 : 1;
+    cp += 1;
+  }
+  return i;
 }
 
 function PageMarker({ page, first }: { page: PageStart; first: boolean }) {
