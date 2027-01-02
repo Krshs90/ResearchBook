@@ -881,6 +881,14 @@
  "Đọc hiểu tiếng Việt và hơn 100 ngôn ngữ tốt nhất trong các bộ chạy trên máy, đọc trọn cả đoạn dài. Nặng: đọc tài liệu chậm hơn bộ nhẹ khoảng 3 lần.": "Die beste lokale Verständnis-Engine für Vietnamesisch und über 100 weitere Sprachen; liest auch lange Abschnitte vollständig. Groß: liest Dokumente etwa 3-mal langsamer als die leichten Engines.",
  "Đọc hiểu tài liệu tiếng Việt, tiếng Anh và tiếng Pháp. Bản nhẹ, đủ cho hầu hết tài liệu.": "Versteht vietnamesische, englische und französische Dokumente. Die schlanke Version, reicht für die meisten Dokumente.",
  "Đọc lại các đoạn tìm được cùng câu hỏi rồi đưa đoạn sát ý nhất lên đầu, ngay trên máy: miễn phí, không cần key, hỗ trợ tiếng Việt. Mỗi câu hỏi chờ thêm khoảng 5-10 giây. Cài xong, bật ở Cài đặt → Đọc hiểu nguồn.": "Liest die gefundenen Abschnitte zusammen mit deiner Frage noch einmal und stellt die passendsten nach oben – direkt auf deinem Computer: kostenlos, kein Schlüssel nötig, unterstützt Vietnamesisch. Jede Frage dauert etwa 5-10 Sekunden länger. Nach der Installation aktivierst du es unter Einstellungen → Verständnis.",
+ "Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token) và thêm {more} đoạn liên quan khác.": {
+  "one": "Teil von {names} gelesen ({n} Abschnitt, ~{tokens}/{total} Token) sowie {more} weitere relevante Abschnitte.",
+  "other": "Teil von {names} gelesen ({n} Abschnitte, ~{tokens}/{total} Token) sowie {more} weitere relevante Abschnitte."
+ },
+ "Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token).": {
+  "one": "Teil von {names} gelesen ({n} Abschnitt, ~{tokens}/{total} Token).",
+  "other": "Teil von {names} gelesen ({n} Abschnitte, ~{tokens}/{total} Token)."
+ },
  "Đọc theo ngữ cảnh, rất rẻ; đọc tiếng Việt tốt (bảng xếp hạng cộng đồng).": "Kontextbezogen und sehr günstig; gut bei Vietnamesisch (Community-Rangliste).",
  "Đọc tiếng Việt tốt nhất trong các API trả phí (bảng xếp hạng cộng đồng). Có gói miễn phí.": "Unter den kostenpflichtigen APIs am besten bei Vietnamesisch (Community-Rangliste). Mit kostenlosem Kontingent.",
  "Đọc trọn {names} ({n} đoạn, ~{tokens} token) và thêm {more} đoạn liên quan khác.": {

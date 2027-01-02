@@ -881,6 +881,14 @@
  "Đọc hiểu tiếng Việt và hơn 100 ngôn ngữ tốt nhất trong các bộ chạy trên máy, đọc trọn cả đoạn dài. Nặng: đọc tài liệu chậm hơn bộ nhẹ khoảng 3 lần.": "Le meilleur moteur local pour le vietnamien et plus de 100 langues, qui lit les longs passages en entier. Lourd : lit les documents environ 3 fois plus lentement que les moteurs légers.",
  "Đọc hiểu tài liệu tiếng Việt, tiếng Anh và tiếng Pháp. Bản nhẹ, đủ cho hầu hết tài liệu.": "Comprend les documents en vietnamien, en anglais et en français. Version légère, suffisante pour la plupart des documents.",
  "Đọc lại các đoạn tìm được cùng câu hỏi rồi đưa đoạn sát ý nhất lên đầu, ngay trên máy: miễn phí, không cần key, hỗ trợ tiếng Việt. Mỗi câu hỏi chờ thêm khoảng 5-10 giây. Cài xong, bật ở Cài đặt → Đọc hiểu nguồn.": "Relit les passages trouvés avec votre question et place les plus pertinents en tête, directement sur votre ordinateur : gratuit, sans clé, prend en charge le vietnamien. Chaque question attend environ 5 à 10 secondes de plus. Une fois installé, activez-le dans Paramètres → Compréhension des sources.",
+ "Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token) và thêm {more} đoạn liên quan khác.": {
+  "one": "Lu une partie de {names} ({n} passage, ~{tokens}/{total} tokens) et {more} autres passages pertinents.",
+  "other": "Lu une partie de {names} ({n} passages, ~{tokens}/{total} tokens) et {more} autres passages pertinents."
+ },
+ "Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token).": {
+  "one": "Lu une partie de {names} ({n} passage, ~{tokens}/{total} tokens).",
+  "other": "Lu une partie de {names} ({n} passages, ~{tokens}/{total} tokens)."
+ },
  "Đọc theo ngữ cảnh, rất rẻ; đọc tiếng Việt tốt (bảng xếp hạng cộng đồng).": "Contextuel et très bon marché ; bon en vietnamien (classement communautaire).",
  "Đọc tiếng Việt tốt nhất trong các API trả phí (bảng xếp hạng cộng đồng). Có gói miễn phí.": "Le meilleur en vietnamien parmi les API payantes (classement communautaire). Offre gratuite disponible.",
  "Đọc trọn {names} ({n} đoạn, ~{tokens} token) và thêm {more} đoạn liên quan khác.": {

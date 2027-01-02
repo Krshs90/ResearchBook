@@ -881,6 +881,14 @@
  "Đọc hiểu tiếng Việt và hơn 100 ngôn ngữ tốt nhất trong các bộ chạy trên máy, đọc trọn cả đoạn dài. Nặng: đọc tài liệu chậm hơn bộ nhẹ khoảng 3 lần.": "The best on-device engine for Vietnamese and 100+ languages, and it reads long passages in full. Heavy: reads documents about 3 times slower than the light engines.",
  "Đọc hiểu tài liệu tiếng Việt, tiếng Anh và tiếng Pháp. Bản nhẹ, đủ cho hầu hết tài liệu.": "Understands Vietnamese, English and French documents. The light version, enough for most documents.",
  "Đọc lại các đoạn tìm được cùng câu hỏi rồi đưa đoạn sát ý nhất lên đầu, ngay trên máy: miễn phí, không cần key, hỗ trợ tiếng Việt. Mỗi câu hỏi chờ thêm khoảng 5-10 giây. Cài xong, bật ở Cài đặt → Đọc hiểu nguồn.": "Rereads the passages found together with your question and moves the most relevant ones to the top, right on your computer: free, no key needed, supports Vietnamese. Each question waits about 5-10 extra seconds. After installing, turn it on in Settings → Source understanding.",
+ "Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token) và thêm {more} đoạn liên quan khác.": {
+  "one": "Read part of {names} ({n} passage, ~{tokens}/{total} tokens) plus {more} other relevant passages.",
+  "other": "Read part of {names} ({n} passages, ~{tokens}/{total} tokens) plus {more} other relevant passages."
+ },
+ "Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token).": {
+  "one": "Read part of {names} ({n} passage, ~{tokens}/{total} tokens).",
+  "other": "Read part of {names} ({n} passages, ~{tokens}/{total} tokens)."
+ },
  "Đọc theo ngữ cảnh, rất rẻ; đọc tiếng Việt tốt (bảng xếp hạng cộng đồng).": "Contextual and very cheap; good at Vietnamese (community leaderboard).",
  "Đọc tiếng Việt tốt nhất trong các API trả phí (bảng xếp hạng cộng đồng). Có gói miễn phí.": "Best at Vietnamese among paid APIs (community leaderboard). Has a free tier.",
  "Đọc trọn {names} ({n} đoạn, ~{tokens} token) và thêm {more} đoạn liên quan khác.": {
