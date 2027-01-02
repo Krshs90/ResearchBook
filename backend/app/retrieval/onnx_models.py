@@ -350,6 +350,7 @@ class OnnxEmbedder:
     contextual: bool = False
     batch: int = BATCH * 2
     base_url: str = field(default="", repr=False)
+    tag: str | None = None
 
     @property
     def model(self) -> str:
@@ -361,7 +362,8 @@ class OnnxEmbedder:
 
     @property
     def key(self) -> str:
-        return f"{ONNX}:{self.spec_model.id}:{self.spec_model.dim}"
+        base = f"{ONNX}:{self.spec_model.id}:{self.spec_model.dim}"
+        return f"{base}:{self.tag}" if self.tag else base
 
     @property
     def who(self) -> str:
