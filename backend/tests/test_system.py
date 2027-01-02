@@ -39,7 +39,8 @@ def _wait(pred, timeout=2.0):
     return False
 
 
-def test_status_reports_version_and_no_update(client, ctl):
+def test_status_reports_version_and_no_update(client, ctl, monkeypatch):
+    monkeypatch.setattr(system, "update_reasons", lambda fresh=False: [])
     body = client.get("/api/system?fresh=true").json()
     assert body["version"] == __version__ and re.fullmatch(r"\d+\.\d+(\.\d+)?", __version__)  # vd. "1.2", "1.6.5"
     assert body["mode"] == "start" and body["managed"] and body["can_restart"]

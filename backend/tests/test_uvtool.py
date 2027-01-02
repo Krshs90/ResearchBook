@@ -52,6 +52,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.delenv("RESEARCHBOOK_UV", raising=False)
     monkeypatch.delenv("RESEARCHBOOK_KEEP_UV", raising=False)
     monkeypatch.setattr(uvtool, "HOME_DIR", tmp_path / "home")
+    monkeypatch.setattr(uvtool.platform, "machine", lambda: "x86_64")
     yield files
     httpd.shutdown()
 
