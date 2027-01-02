@@ -508,7 +508,7 @@ def _cooling_down(notebook_id: str) -> bool:
 def pending_count(conn: sqlite3.Connection, embedder: Embedder, notebook_id: str | None = None) -> int:
     sql = ("SELECT COUNT(*) FROM chunks c JOIN sources s ON s.id = c.source_id"
            " LEFT JOIN chunk_vectors v ON v.chunk_id = c.id AND v.model = ?"
-           " WHERE s.status = 'ready' AND v.chunk_id IS NULL")
+           " WHERE s.status = 'ready' AND s.enabled = 1 AND v.chunk_id IS NULL")
     params: list = [embedder.key]
     if notebook_id:
         sql += " AND c.notebook_id = ?"
@@ -609,7 +609,7 @@ def _embed_once(notebook_id: str, given: Embedder | LocalEmbedder | None, max_ch
                         "SELECT c.id, c.content, c.heading, c.source_id, c.token_estimate, s.title FROM chunks c"
                         " JOIN sources s ON s.id = c.source_id"
                         " LEFT JOIN chunk_vectors v ON v.chunk_id = c.id AND v.model = ?"
-                        " WHERE s.status = 'ready' AND v.chunk_id IS NULL AND c.notebook_id = ?"
+                        " WHERE s.status = 'ready' AND s.enabled = 1 AND v.chunk_id IS NULL AND c.notebook_id = ?"
                         " ORDER BY s.created_at DESC, c.source_id, c.position LIMIT ?",
                         (embedder.key, notebook_id, min(batch, max_chunks - done))).fetchall()
                     texts = [r["content"] for r in rows]
@@ -712,7 +712,7 @@ def _next_context_group(conn: sqlite3.Connection, notebook_id: str, vkey: str,
     first = conn.execute(
         "SELECT c.source_id FROM chunks c JOIN sources s ON s.id = c.source_id"
         " LEFT JOIN chunk_vectors v ON v.chunk_id = c.id AND v.model = ?"
-        " WHERE s.status = 'ready' AND v.chunk_id IS NULL AND c.notebook_id = ?"
+        " WHERE s.status = 'ready' AND s.enabled = 1 AND v.chunk_id IS NULL AND c.notebook_id = ?"
         " ORDER BY s.created_at DESC, c.source_id, c.position LIMIT 1", (vkey, notebook_id)).fetchone()
     if first is None:
         return [], []

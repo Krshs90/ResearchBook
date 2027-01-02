@@ -241,7 +241,7 @@ def reader_for(conn: sqlite3.Connection, notebook_id: str, env: Mapping[str, str
 def coverage(conn: sqlite3.Connection, notebook_id: str,
              source_ids: Sequence[str] | None = None) -> tuple[int, int, dict[str, tuple[int, int]]]:
     """(số đoạn, tổng token, {định danh vector: (số đoạn đã đọc, số token đã đọc)}) của sổ tay."""
-    where = " WHERE c.notebook_id = ? AND s.status = 'ready'"
+    where = " WHERE c.notebook_id = ? AND s.status = 'ready' AND s.enabled = 1"
     params = [notebook_id]
     if source_ids is not None:
         if not source_ids:
@@ -296,11 +296,11 @@ def source_coverage(conn: sqlite3.Connection, notebook_id: str) -> tuple[dict[st
     """({nguồn: số đoạn}, {định danh vector: {nguồn: số đoạn đã đọc}}) - để hiện "đã đọc 5/7 nguồn"."""
     totals = {r[0]: r[1] for r in conn.execute(
         "SELECT c.source_id, COUNT(*) FROM chunks c JOIN sources s ON s.id = c.source_id"
-        " WHERE c.notebook_id = ? AND s.status = 'ready' GROUP BY c.source_id", (notebook_id,))}
+        " WHERE c.notebook_id = ? AND s.status = 'ready' AND s.enabled = 1 GROUP BY c.source_id", (notebook_id,))}
     done: dict[str, dict[str, int]] = {}
     for vkey, sid, n in conn.execute(
             "SELECT v.model, c.source_id, COUNT(*) FROM chunks c JOIN sources s ON s.id = c.source_id"
-            " JOIN chunk_vectors v ON v.chunk_id = c.id WHERE c.notebook_id = ? AND s.status = 'ready'"
+            " JOIN chunk_vectors v ON v.chunk_id = c.id WHERE c.notebook_id = ? AND s.status = 'ready' AND s.enabled = 1"
             " GROUP BY v.model, c.source_id", (notebook_id,)):
         done.setdefault(vkey, {})[sid] = n
     return totals, done
