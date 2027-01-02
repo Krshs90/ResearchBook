@@ -804,7 +804,14 @@ class EmbeddingRetriever:
             f" WHERE v.model = ? AND c.source_id IN ({marks})",
             (self.embedder.key, *scope.source_ids),
         )
-        first = cur.fetchmany(SCORE_BATCH)
+        fetch_batch = getattr(cur, "fetchmany", None)
+        rest_rows: list[sqlite3.Row] = []
+        if fetch_batch is not None:
+            first = fetch_batch(SCORE_BATCH)
+        else:
+            all_rows = cur.fetchall()
+            first = all_rows[:SCORE_BATCH]
+            rest_rows = all_rows[SCORE_BATCH:]
         if not first:
             self.skipped = "not_indexed"
             return []
@@ -838,7 +845,11 @@ class EmbeddingRetriever:
                     heapq.heappush(top, item)
                 elif item > top[0]:
                     heapq.heapreplace(top, item)
-            batch = cur.fetchmany(SCORE_BATCH)
+            if fetch_batch is not None:
+                batch = fetch_batch(SCORE_BATCH)
+            else:
+                batch = rest_rows[:SCORE_BATCH]
+                rest_rows = rest_rows[SCORE_BATCH:]
         top.sort(reverse=True)
         return [Hit(cid, round(s, 4), {"cosine": round(s, 4)}) for s, cid in top]
 
