@@ -140,7 +140,12 @@ function Entry({
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            {!e.read && <span aria-label={t("Chưa đọc")} className="size-2 shrink-0 rounded-full bg-accent" />}
+            {!e.read && (
+              <>
+                <span aria-hidden className="size-2 shrink-0 rounded-full bg-accent" />
+                <span className="sr-only">{t("Chưa đọc")}</span>
+              </>
+            )}
             <span className="rounded-md bg-subtle px-1.5 py-px font-mono text-[11px] font-medium tabular-nums text-fg-2">
               v {e.version}
             </span>
