@@ -85,6 +85,21 @@ def _relocate(conn: sqlite3.Connection, c: dict) -> sqlite3.Row | None:
     ).fetchone()
 
 
+def _quote_matches(content: str | None, quote: str | None) -> bool:
+    if not quote or not content:
+        return True
+    words = [_FMT_MARKS.sub("", w) for w in quote.rstrip("…").split()]
+    words = [w for w in words if w]
+    if len(words) < 4:
+        return " ".join(words) in re.sub(r"\s+", " ", _FMT_MARKS.sub("", content))
+    # Match a sliding 4-word phrase so boundary edits keep valid citations while reused IDs relocate.
+    for start in range(0, min(len(words) - 3, 5)):
+        pattern = _FMT_GAP.join(re.escape(w) for w in words[start:start + 4])
+        if re.search(pattern, content):
+            return True
+    return False
+
+
 def refresh_citations(conn: sqlite3.Connection, citations: list[dict] | None) -> list[dict] | None:
     """Trả về danh sách trích dẫn còn dùng được (đã cập nhật). None giữ nguyên là None."""
     if not citations:
@@ -94,7 +109,7 @@ def refresh_citations(conn: sqlite3.Connection, citations: list[dict] | None) ->
     chunks: dict[int, sqlite3.Row] = {}
     if chunk_ids:
         rows = conn.execute(
-            f"SELECT c.id, c.source_id, c.char_start, c.char_end, c.page, c.page_end, s.title"
+            f"SELECT c.id, c.source_id, c.char_start, c.char_end, c.page, c.page_end, c.content, s.title"
             f" FROM chunks c JOIN sources s ON s.id = c.source_id"
             f" WHERE c.id IN ({','.join('?' for _ in chunk_ids)})",
             chunk_ids,
@@ -113,7 +128,7 @@ def refresh_citations(conn: sqlite3.Connection, citations: list[dict] | None) ->
     out: list[dict] = []
     for c in valid:
         row = chunks.get(c.get("chunk_id"))
-        if row is None or row["source_id"] != c["source_id"]:
+        if row is None or row["source_id"] != c["source_id"] or not _quote_matches(row["content"], c.get("quote")):
             if c["source_id"] not in titles:
                 continue  # nguồn đã bị xoá
             row = _relocate(conn, c)
