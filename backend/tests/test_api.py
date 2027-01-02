@@ -2,7 +2,11 @@ from app.db import connect, new_id, now_iso
 from app.services.vi_text import to_search_text
 
 
-def test_health(client):
+def test_health(client, monkeypatch):
+    from app.services import system
+
+    monkeypatch.setattr(system, "update_reasons", lambda fresh=False: [])
+    monkeypatch.setattr(system, "_cache", {"at": 0.0, "value": None})
     r = client.get("/api/health")
     assert r.status_code == 200
     body = r.json()

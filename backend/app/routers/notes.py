@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..providers.registry import ModelRegistry, get_registry
 from ..studio import audio as audio_mod
 
-from ..chat.citation_check import refresh_citations
+from ..chat.citation_check import refresh_citations, refresh_citations_batch
 from ..db import get_db, new_id, now_iso
 from ..i18n import tr
 from ..schemas import Note, NoteCreate, NoteUpdate
@@ -27,7 +27,7 @@ from ..studio.export import ascii_filename, export_lang, note_to_markdown, note_
 router = APIRouter(tags=["notes"])
 
 _COLS = "id, notebook_id, kind, title, content, citations, message_id, meta, created_at, updated_at"
-_CITE = re.compile(r"\[\d{1,3}(?:\s*[,;–-]\s*\d{1,3})*\]")
+_CITE = re.compile(r"\[\d{1,5}(?:\s*[,;–-]\s*\d{1,5})*\]")
 _MD = re.compile(r"</?(?:u|ins|s|del|strike)>|[#*_`>|~]+", re.I)
 
 
@@ -88,7 +88,24 @@ def list_notes(notebook_id: str, db: sqlite3.Connection = Depends(get_db)):
         f"SELECT {_COLS} FROM notes WHERE notebook_id = ? ORDER BY updated_at DESC, rowid DESC",
         (notebook_id,),
     ).fetchall()
-    return [_note(r, db) for r in rows]
+    parsed = []
+    raw_cites = []
+    for r in rows:
+        data = dict(r)
+        try:
+            cites = json.loads(data["citations"]) if data["citations"] else None
+        except ValueError:
+            cites = None
+        try:
+            data["meta"] = json.loads(data["meta"]) if data.get("meta") else None
+        except ValueError:
+            data["meta"] = None
+        parsed.append(data)
+        raw_cites.append(cites)
+    refreshed = refresh_citations_batch(db, raw_cites)
+    for data, cites in zip(parsed, refreshed):
+        data["citations"] = cites
+    return [Note(**data) for data in parsed]
 
 
 @router.post("/notebooks/{notebook_id}/notes", response_model=Note, status_code=201)

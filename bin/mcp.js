@@ -97,6 +97,7 @@ async function healthy(url) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let cachedUrl = null;
 let starting = false;
+let startError = null;
 
 async function baseUrl(ctx) {
   if (FIXED_URL) {
@@ -119,14 +120,26 @@ async function baseUrl(ctx) {
   }
   if (!starting) {
     log("ResearchBook chưa chạy: đang bật ngầm (rsbook --no-browser).");
+    startError = null;
+    starting = true;
     const child = spawn(process.execPath, [path.join(__dirname, "rsbook.js"), "--no-browser", "--plain"], {
       detached: true,
       stdio: "ignore",
       windowsHide: true,
     });
-    child.on("error", (e) => log(`Không bật được ResearchBook: ${e.message}`));
+    child.on("error", (e) => {
+      log(`Không bật được ResearchBook: ${e.message}`);
+      startError = e.message;
+      starting = false;
+    });
+    child.on("exit", (code, signal) => {
+      if (starting && (code !== 0 || signal)) {
+        startError = signal ? `dừng bởi ${signal}` : `thoát với mã ${code}`;
+        log(`ResearchBook thoát sớm: ${startError}`);
+        starting = false;
+      }
+    });
     child.unref();
-    starting = true;
   }
   if (ctx) ctx.progress("Đang bật ResearchBook...");
   const until = Date.now() + 60000;
@@ -135,10 +148,20 @@ async function baseUrl(ctx) {
     const url = readRunUrl();
     if (url && (await healthy(url))) {
       starting = false;
+      startError = null;
       return (cachedUrl = url);
+    }
+    if (startError) {
+      const reason = startError;
+      startError = null;
+      throw new UserError(
+        `Không bật được ResearchBook (${reason}). Thử lại hoặc chạy \`rsbook\` để xem lỗi.`,
+        "NOT_RUNNING",
+      );
     }
     await sleep(1000);
   }
+  starting = false;
   const firstRun = !fs.existsSync(path.join(HOME, "venv"));
   throw new UserError(
     firstRun
@@ -504,21 +527,45 @@ function checkFiles(list) {
   return out;
 }
 
-async function waitSources(ctx, ids, seconds) {
+function summarizeEmbedding(idx) {
+  if (!idx) return null;
+  const total = Number(idx.total) || 0;
+  const embedded = Number(idx.embedded) || 0;
+  const enabled = Boolean(idx.enabled);
+  const phase = idx.phase || (enabled ? (total > 0 && embedded < total ? "indexing" : "ready") : "off");
+  const ratio = !enabled ? null : total === 0 ? 1 : Math.min(1, embedded / total);
+  const ready = !enabled || phase === "ready" || phase === "off";
+  return { enabled, phase, embedded, total, ratio, ready };
+}
+
+async function fetchIndexStatus(ctx, nbId) {
+  if (!nbId) return null;
+  try {
+    return summarizeEmbedding(await api(ctx, "GET", `/api/notebooks/${enc(nbId)}/index-status?auto_start=false`));
+  } catch {
+    return null;
+  }
+}
+
+async function waitSources(ctx, ids, seconds, nbId = null, waitEmbedding = false) {
   const until = Date.now() + seconds * 1000;
   let list = [];
+  let embedding = null;
   for (;;) {
     list = await Promise.all(ids.map((id) => api(ctx, "GET", `/api/sources/${enc(id)}`)));
     const pending = list.filter((s) => BUSY_STATUS.has(s.status));
-    if (!pending.length || Date.now() >= until) break;
-    ctx.progress(`Đang xử lý ${pending.length}/${ids.length} nguồn...`);
+    embedding = waitEmbedding || (!pending.length && nbId) ? await fetchIndexStatus(ctx, nbId) : null;
+    const embedPending = waitEmbedding && embedding && embedding.enabled && !embedding.ready && embedding.phase !== "error";
+    if ((!pending.length && !embedPending) || Date.now() >= until) break;
+    if (pending.length) ctx.progress(`Đang xử lý ${pending.length}/${ids.length} nguồn...`);
+    else if (embedding) ctx.progress(`Đang lập chỉ mục tìm theo ý nghĩa (${embedding.embedded}/${embedding.total} đoạn)...`);
     await sleep(1500);
     if (ctx.signal.aborted) throw new Cancelled();
   }
   return list;
 }
 
-function sourceLines(list, nbTitle) {
+function sourceLines(list, nbTitle, embedding = null) {
   const lines = list.map((s) => {
     const extra = s.status === "ready" ? `${s.page_count ? `${s.page_count} trang, ` : ""}${s.chunk_count} đoạn` : s.error || "";
     const warning = thinWarning(s);
@@ -526,6 +573,10 @@ function sourceLines(list, nbTitle) {
   });
   const busy = list.some((s) => BUSY_STATUS.has(s.status));
   if (busy) lines.push("Một số nguồn vẫn đang xử lý (PDF scan / ảnh / âm thanh có thể lâu): chờ tiếp bằng wait_sources.");
+  if (embedding && embedding.enabled) {
+    const pct = embedding.ratio === null ? 100 : Math.round(embedding.ratio * 100);
+    lines.push(`Tìm kiếm theo ý nghĩa: ${embedding.phase} (${embedding.embedded}/${embedding.total} đoạn, ${pct}%).`);
+  }
   return `Notebook "${nbTitle}":\n${lines.join("\n")}`;
 }
 
@@ -829,6 +880,7 @@ const TOOLS = [
         data: {
           source_id: r.source.id,
           title: r.source.title,
+          text: text.slice(start, end),
           offset: start,
           end,
           total_chars: text.length,
@@ -1064,6 +1116,7 @@ const TOOLS = [
           notebook_title: nb.title,
           title: note.title || null,
           kind: note.kind || task,
+          content: shown,
           citations: citationData(citations),
           cost_usd: cost,
         },
@@ -1285,12 +1338,16 @@ const TOOLS = [
         notebook: NOTEBOOK_ARG,
         source_ids: { type: "array", items: { type: "string" }, maxItems: 50 },
         wait_seconds: WAIT_ARG,
+        wait_embedding: {
+          type: "boolean",
+          description: "Also wait until semantic search embeddings finish (up to wait_seconds). Default false.",
+        },
       },
       required: ["notebook"],
       additionalProperties: false,
     },
     annotations: READ,
-    async run({ notebook, source_ids, wait_seconds = 45 }, ctx) {
+    async run({ notebook, source_ids, wait_seconds = 45, wait_embedding = false }, ctx) {
       const nb = await resolveNotebook(ctx, notebook);
       const all = await api(ctx, "GET", `/api/notebooks/${enc(nb.id)}/sources`);
       let ids;
@@ -1302,10 +1359,16 @@ const TOOLS = [
       } else {
         ids = all.filter((s) => BUSY_STATUS.has(s.status)).map((s) => s.id);
       }
-      if (!ids.length) {
-        return { text: `Notebook "${nb.title}": không có nguồn nào đang xử lý.`, data: { notebook_id: nb.id, ok: true, ready: [], processing: [], failed: [] } };
+      const timeout = Math.min(Math.max(Number(wait_seconds) || 0, 0), 120);
+      if (!ids.length && !wait_embedding) {
+        const embedding = await fetchIndexStatus(ctx, nb.id);
+        return {
+          text: `Notebook "${nb.title}": không có nguồn nào đang xử lý.`,
+          data: { notebook_id: nb.id, ok: true, text_ready: true, embedding, ready: [], processing: [], failed: [] },
+        };
       }
-      const list = await waitSources(ctx, ids, Math.min(Math.max(Number(wait_seconds) || 0, 0), 120));
+      const list = await waitSources(ctx, ids, timeout, nb.id, Boolean(wait_embedding));
+      const embedding = await fetchIndexStatus(ctx, nb.id);
       const pick = (fn) => list.filter(fn).map(compactSource);
       const data = {
         notebook_id: nb.id,
@@ -1313,9 +1376,12 @@ const TOOLS = [
         processing: pick((s) => BUSY_STATUS.has(s.status)),
         failed: pick((s) => s.status === "error"),
       };
-      data.ok = !data.processing.length && !data.failed.length;
+      data.text_ready = !data.processing.length && !data.failed.length;
+      data.embedding = embedding;
+      const embedOk = !wait_embedding || !embedding || !embedding.enabled || embedding.ready;
+      data.ok = data.text_ready && embedOk;
       data.counts = { ready: data.ready.length, processing: data.processing.length, failed: data.failed.length };
-      return { text: sourceLines(list, nb.title), data };
+      return { text: sourceLines(list, nb.title, embedding), data };
     },
   },
   {
@@ -1841,6 +1907,66 @@ function makeCtx(id, params, signal) {
   };
 }
 
+function validateValue(schema, value, label) {
+  if (!schema || typeof schema !== "object") return null;
+  if (schema.type === "string") {
+    if (typeof value !== "string") return `${label} phải là chuỗi.`;
+    if (schema.minLength !== undefined && value.length < schema.minLength)
+      return `${label} phải dài ít nhất ${schema.minLength} ký tự.`;
+    if (schema.maxLength !== undefined && value.length > schema.maxLength)
+      return `${label} không được dài quá ${schema.maxLength} ký tự.`;
+  } else if (schema.type === "boolean") {
+    if (typeof value !== "boolean") return `${label} phải là boolean (true/false).`;
+  } else if (schema.type === "integer") {
+    if (typeof value !== "number" || !Number.isInteger(value)) return `${label} phải là số nguyên.`;
+    if (schema.minimum !== undefined && value < schema.minimum) return `${label} phải >= ${schema.minimum}.`;
+    if (schema.maximum !== undefined && value > schema.maximum) return `${label} phải <= ${schema.maximum}.`;
+  } else if (schema.type === "number") {
+    if (typeof value !== "number" || !Number.isFinite(value)) return `${label} phải là số.`;
+    if (schema.minimum !== undefined && value < schema.minimum) return `${label} phải >= ${schema.minimum}.`;
+    if (schema.maximum !== undefined && value > schema.maximum) return `${label} phải <= ${schema.maximum}.`;
+  } else if (schema.type === "array") {
+    if (!Array.isArray(value)) return `${label} phải là mảng.`;
+    if (schema.items) {
+      for (let i = 0; i < value.length; i++) {
+        const err = validateValue(schema.items, value[i], `${label}[${i}]`);
+        if (err) return err;
+      }
+    }
+  } else if (schema.type === "object") {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return `${label} phải là object.`;
+    const props = schema.properties || {};
+    if (Array.isArray(schema.required)) {
+      for (const req of schema.required) {
+        if (!Object.prototype.hasOwnProperty.call(value, req) || value[req] === undefined) {
+          return `Thiếu tham số bắt buộc "${label ? `${label}.` : ""}${req}".`;
+        }
+      }
+    }
+    if (schema.additionalProperties === false) {
+      for (const key of Object.keys(value)) {
+        if (!Object.prototype.hasOwnProperty.call(props, key)) {
+          return `Tham số không hợp lệ "${label ? `${label}.` : ""}${key}".`;
+        }
+      }
+    }
+    for (const [key, propSchema] of Object.entries(props)) {
+      if (Object.prototype.hasOwnProperty.call(value, key) && value[key] !== undefined) {
+        const err = validateValue(propSchema, value[key], label ? `${label}.${key}` : key);
+        if (err) return err;
+      }
+    }
+  }
+  if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {
+    return `${label} phải là một trong: ${schema.enum.join(", ")}.`;
+  }
+  return null;
+}
+
+function validateArgs(schema, args) {
+  return validateValue(schema, args, "");
+}
+
 async function callTool(params, ctx) {
   const tool = TOOLS.find((t) => t.name === (params && params.name));
   if (!tool || !enabled(tool)) {
@@ -1848,7 +1974,16 @@ async function callTool(params, ctx) {
   }
   try {
     if (tool.write) requireWrite(tool.name);
-    const { background, ...args } = (params && params.arguments) || {};
+    const rawArgs = params && params.arguments !== undefined ? params.arguments : {};
+    if (typeof rawArgs !== "object" || rawArgs === null || Array.isArray(rawArgs)) {
+      throw new UserError("arguments phải là object.", "INVALID_INPUT");
+    }
+    const { background, ...args } = rawArgs;
+    if (background !== undefined && typeof background !== "boolean") {
+      throw new UserError("background phải là boolean (true/false).", "INVALID_INPUT");
+    }
+    const schemaErr = validateArgs(tool.inputSchema, args);
+    if (schemaErr) throw new UserError(schemaErr, "INVALID_INPUT");
     let out;
     if (background && tool.background) {
       const task = startTask(tool, args);
@@ -1996,6 +2131,31 @@ function antigravityFile(home) {
   return !fs.existsSync(path.dirname(file)) && fs.existsSync(legacy) ? legacy : file;
 }
 
+/** Claude Desktop trên Windows: bản đóng gói mới dùng %LOCALAPPDATA%\Claude-Data\claude_*, bản cũ dùng %APPDATA%\Claude. */
+function claudeDesktopFile(home, platform = process.platform, env = process.env) {
+  if (platform === "win32") {
+    const localAppData = env.LOCALAPPDATA || path.join(home, "AppData", "Local");
+    const dataRoot = path.join(localAppData, "Claude-Data");
+    try {
+      const dirs = fs
+        .readdirSync(dataRoot, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && /^claude_/i.test(d.name))
+        .map((d) => path.join(dataRoot, d.name))
+        .sort();
+      const withConfig = dirs.find((d) => fs.existsSync(path.join(d, "claude_desktop_config.json")));
+      if (withConfig) return path.join(withConfig, "claude_desktop_config.json");
+      if (dirs.length) return path.join(dirs[0], "claude_desktop_config.json");
+    } catch {
+    }
+    const appData = env.APPDATA || path.join(home, "AppData", "Roaming");
+    return path.join(appData, "Claude", "claude_desktop_config.json");
+  }
+  if (platform === "darwin") {
+    return path.join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json");
+  }
+  return path.join(home, ".config", "Claude", "claude_desktop_config.json");
+}
+
 function printConfig(which, t = plain) {
   const node = process.execPath;
   const script = path.join(__dirname, "rsbook.js");
@@ -2008,13 +2168,7 @@ function printConfig(which, t = plain) {
   }
   const q = (s) => (/[\s"]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s);
   const home = os.homedir();
-  const isMac = process.platform === "darwin";
-  const isWin = process.platform === "win32";
-  const desktopFile = isWin
-    ? path.join(process.env.APPDATA || path.join(home, "AppData", "Roaming"), "Claude", "claude_desktop_config.json")
-    : isMac
-      ? path.join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
-      : path.join(home, ".config", "Claude", "claude_desktop_config.json");
+  const desktopFile = claudeDesktopFile(home);
   const mcpServers = JSON.stringify({ mcpServers: { researchbook: serverJson } }, null, 2);
   const sections = {
     "claude-code": [t("Claude Code - chạy lệnh này trong Terminal:"), `claude mcp add researchbook --scope user -- ${q(node)} ${q(script)} mcp`],
@@ -2060,14 +2214,8 @@ function vscodeUserDir(home) {
 
 function installTargets() {
   const home = os.homedir();
-  const appData = process.env.APPDATA || path.join(home, "AppData", "Roaming");
-  const desktopDir = IS_WIN
-    ? path.join(appData, "Claude")
-    : process.platform === "darwin"
-      ? path.join(home, "Library", "Application Support", "Claude")
-      : path.join(home, ".config", "Claude");
   return {
-    "claude-desktop": { file: path.join(desktopDir, "claude_desktop_config.json"), key: "mcpServers", restart: "Claude Desktop" },
+    "claude-desktop": { file: claudeDesktopFile(home), key: "mcpServers", restart: "Claude Desktop" },
     cursor: { file: path.join(home, ".cursor", "mcp.json"), key: "mcpServers", restart: "Cursor" },
     antigravity: { file: antigravityFile(home), key: "mcpServers", restart: "Antigravity" },
     gemini: { file: path.join(home, ".gemini", "settings.json"), key: "mcpServers", restart: "Gemini CLI" },
@@ -2240,4 +2388,4 @@ function installConfig(which, t = plain) {
   return 0;
 }
 
-module.exports = { run, printConfig, installConfig, TOOLS, PROMPTS };
+module.exports = { run, printConfig, installConfig, claudeDesktopFile, summarizeEmbedding, TOOLS, PROMPTS };

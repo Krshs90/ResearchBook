@@ -189,6 +189,13 @@ def _inline_markdown(paragraph, plain: bool, notes: _Notes | None = None) -> str
         text = run.text
         if not text:
             continue
+        va = run._r.find(f"{_W}rPr/{_W}vertAlign")
+        if va is not None:
+            val = va.get(_W + "val")
+            if val == "superscript" and all(c in "0123456789+-=()n" for c in text):
+                text = text.translate(str.maketrans("0123456789+-=()n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ"))
+            elif val == "subscript" and all(c in "0123456789+-=()" for c in text):
+                text = text.translate(str.maketrans("0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎"))
         marks = (False, False, False, False) if plain else _run_marks(run, para_font)
         # Gộp các run liền nhau có cùng định dạng (Word hay cắt chữ thành nhiều run).
         if pieces and pieces[-1][1] == marks:

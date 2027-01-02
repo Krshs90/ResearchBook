@@ -118,6 +118,34 @@ def test_test_connection_before_saving(client, reg):
     assert ai_config.load_providers() == []  # kiểm tra không lưu gì
 
 
+@pytest.mark.parametrize("mode, expected, cursors", [
+    ("paged", REMOTE[:2], [None, REMOTE[0]]),
+    ("plain", REMOTE[:2], [None]),
+    ("repeated", REMOTE[:1], [None, REMOTE[0]]),
+])
+def test_anthropic_gateway_model_pages(client, reg, mode, expected, cursors):
+    _, gw = reg
+    requests = []
+    models = [{"id": name} for name in REMOTE[:2]]
+
+    def gateway(req):
+        if not req.url.path.endswith("/models"):
+            return gw(req)
+        after = req.url.params.get("after_id")
+        requests.append(after)
+        if mode == "plain":
+            return httpx.Response(200, json=models)
+        if after is None or mode == "repeated":
+            return httpx.Response(200, json={"data": models[:1], "has_more": True, "last_id": REMOTE[0]})
+        return httpx.Response(200, json={"data": models[1:], "has_more": False, "last_id": REMOTE[1]})
+
+    settings_router._TEST_TRANSPORT["value"] = httpx.MockTransport(gateway)
+    r = client.post("/api/settings/ai/custom/test", json={
+        "kind": "anthropic", "base_url": "https://gw.example.com", "api_key": GOOD_KEY})
+    assert r.json()["models"] == expected
+    assert requests == cursors
+
+
 @pytest.mark.parametrize("kind", ["openai", "anthropic"])
 @pytest.mark.parametrize("answer, expected, requests", [
     (httpx.Response(200, html="<!doctype html>\n<html>\n<p>Welcome</p>\n</html>"), "/v1", 1),
@@ -269,6 +297,21 @@ def test_import_models_auto_picks_10_chat_models(client, reg):
     assert r.json()["added"] == [] and r.json()["skipped"] == ["dall-e-3"]
 
 
+@pytest.mark.parametrize("kind, field", [("openai", "max_output_tokens"), ("anthropic", "max_tokens")])
+def test_import_models_preserves_output_limits(client, reg, kind, field):
+    registry, _ = reg
+    pid = _create(client, kind=kind).json()["id"]
+    models = [{"id": "small", field: 4096}, {"id": "large", field: 100_000}, {"id": "unknown"}]
+    _use_gateway(registry, pid, lambda req: httpx.Response(200, json={"data": models}))
+
+    r = client.post(f"/api/settings/ai/{pid}/import-models", json={})
+    assert r.status_code == 200, r.text
+    limits = {m.model: m.max_output_tokens for m in registry.provider_models(pid)}
+    assert limits["small"] == 4096
+    assert limits["large"] == 64_000
+    assert limits["unknown"] is None
+
+
 def test_import_selected_models_and_custom_model_by_test_run(client, reg):
     registry, gw = reg
     pid = _create(client).json()["id"]
@@ -368,12 +411,12 @@ def test_base_url_allows_http_but_no_credentials(client, reg):
         assert r.status_code == 200, (ok, r.text)
 
 
-def test_custom_gateway_saves_context_window_on_all_paths(client, reg):
-    """First model on create, add by name, and import all save context_window (including vLLM max_model_len)."""
+def test_custom_gateway_saves_model_limits_on_all_paths(client, reg):
+    """Keep gateway limits on creation, when adding by name and during import."""
     registry, _ = reg
     meta_map = {
-        "gpt-4o-mini": {"id": "gpt-4o-mini", "context_length": 8192},
-        "gpt-4o": {"id": "gpt-4o", "max_model_len": 8192},
+        "gpt-4o-mini": {"id": "gpt-4o-mini", "context_length": 8192, "max_output_tokens": 4096},
+        "gpt-4o": {"id": "gpt-4o", "max_model_len": 8192, "max_completion_tokens": 2048},
         "deepseek-chat": {"id": "deepseek-chat", "context_window": 8192},
     }
 
@@ -404,3 +447,5 @@ def test_custom_gateway_saves_context_window_on_all_paths(client, reg):
     assert r3.status_code == 200, r3.text
     imported = next(m for m in r3.json()["provider"]["models"] if m["model"] == "deepseek-chat")
     assert imported["context_window"] == 8192
+    limits = {m.model: m.max_output_tokens for m in registry.provider_models(pid)}
+    assert limits == {"gpt-4o-mini": 4096, "gpt-4o": 2048, "deepseek-chat": None}

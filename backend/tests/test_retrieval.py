@@ -398,7 +398,7 @@ def test_result_names_the_retrievers_that_worked(client, db, nb, monkeypatch, ca
     monkeypatch.setattr(Embedder, "embed", embed)
     emb = Embedder("gemini", "gemini-embedding-2", "k", "http://x")
     retrievers = [LexicalRetriever(), EmbeddingRetriever(emb)]
-    monkeypatch.setattr(service, "default_retrievers", lambda *a: retrievers)
+    monkeypatch.setattr(service, "default_retrievers", lambda *a, **_kw: retrievers)
 
     def ask(query="gỗ", **kw):
         r = search(db, nid, query, retrievers=retrievers, **kw)

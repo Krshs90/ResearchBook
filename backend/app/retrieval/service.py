@@ -130,6 +130,40 @@ def _to_chunk(row: sqlite3.Row, score: float = 0.0, scores: dict | None = None) 
     )
 
 
+def _truncate_to_tokens(chunk: RetrievedChunk, max_tokens: int) -> RetrievedChunk | None:
+    """Cắt bớt một đoạn dài hơn ngân sách còn lại để không vượt max_tokens (cập nhật char_end, token_estimate)."""
+    from ..services.chunker import estimate_tokens
+
+    if max_tokens <= 0:
+        return None
+    if chunk.token_estimate <= max_tokens:
+        return chunk
+    text = chunk.content
+    lo, hi = 0, len(text)
+    best = 0
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if estimate_tokens(text[:mid].rstrip()) <= max_tokens:
+            best = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    if best == 0:
+        return None
+    # Ưu tiên cắt ở khoảng trắng nếu còn phần lớn đoạn.
+    if best < len(text):
+        ws = text.rfind(" ", 0, best)
+        if ws >= best * 0.7:
+            best = ws
+    trimmed = text[:best].rstrip()
+    if not trimmed:
+        return None
+    chunk.content = trimmed
+    chunk.char_end = chunk.char_start + len(trimmed)
+    chunk.token_estimate = estimate_tokens(trimmed)
+    return chunk
+
+
 def _trim_overlaps(chunks: list[RetrievedChunk]) -> None:
     """Hai đoạn liền nhau của cùng nguồn: cắt phần chồng lấn khỏi đoạn sau."""
     from ..services.chunker import estimate_tokens
@@ -190,8 +224,9 @@ def _search(
     neighbors: int = 0,
     hits: list[Hit] | None = None,
     exclude: frozenset[int] | set[int] = frozenset(),
+    fallback_leading: bool = True,
 ) -> tuple[list[RetrievedChunk], bool]:
-    """Trả về (các đoạn, có_khớp). Không khớp gì -> dùng phần đầu của các nguồn.
+    """Trả về (các đoạn, có_khớp). Không khớp gì -> dùng phần đầu của các nguồn (nếu fallback_leading=True).
 
     hits: kết quả đã tìm & trộn sẵn (_fused_hits); exclude: đoạn đã có trong ngữ cảnh (đọc trọn chương)."""
     if hits is None:
@@ -200,7 +235,7 @@ def _search(
         hits = [h for h in hits if h.chunk_id not in exclude]
 
     if not hits:
-        return _leading_chunks(conn, scope, top_k, max_tokens), False
+        return (_leading_chunks(conn, scope, top_k, max_tokens) if fallback_leading else []), False
 
     rows = _load_chunks(conn, [h.chunk_id for h in hits])
     chosen: list[RetrievedChunk] = []
@@ -218,7 +253,13 @@ def _search(
         if row["heading"] and per_section.get(key, 0) >= MAX_PER_SECTION:
             skipped.append((hit, row))  # đã đủ đoạn từ chương này: để dành, ưu tiên chương khác
             continue
-        chosen.append(_to_chunk(row, hit.score, hit.details))
+        chunk = _to_chunk(row, hit.score, hit.details)
+        if not chosen and tokens > max_tokens:
+            chunk = _truncate_to_tokens(chunk, max_tokens)
+            if chunk is None:
+                continue
+            tokens = chunk.token_estimate
+        chosen.append(chunk)
         per_section[key] = per_section.get(key, 0) + 1
         used += tokens
         if len(chosen) >= top_k:
@@ -234,7 +275,9 @@ def _search(
         used += tokens
     chosen.sort(key=lambda c: -c.score)
     if neighbors > 0 and chosen:
-        _add_neighbors(conn, chosen, neighbors, int(max_tokens * NEIGHBOR_BUDGET_SHARE))
+        neighbor_budget = min(max(0, max_tokens - used), int(max_tokens * NEIGHBOR_BUDGET_SHARE))
+        if neighbor_budget > 0:
+            _add_neighbors(conn, chosen, neighbors, neighbor_budget)
         order = {sid: i for i, sid in enumerate(scope.source_ids)}
         chosen.sort(key=lambda c: (order.get(c.source_id, 0), c.position))
     _trim_overlaps(chosen)
@@ -360,7 +403,13 @@ def _leading_chunks(
         tokens = row["token_estimate"] or 0
         if chosen and used + tokens > max_tokens:
             break
-        chosen.append(_to_chunk(row))
+        chunk = _to_chunk(row)
+        if not chosen and tokens > max_tokens:
+            chunk = _truncate_to_tokens(chunk, max_tokens)
+            if chunk is None:
+                break
+            tokens = chunk.token_estimate
+        chosen.append(chunk)
         used += tokens
         if len(chosen) >= top_k:
             break
@@ -457,6 +506,7 @@ def retrieve(
     reranker: rerank_mod.Reranker | bool | None = None,
     extra_queries: Sequence[str] = (),
     local_only: bool = False,
+    fallback_leading: bool = True,
 ) -> RetrievalResult:
     """Chọn các đoạn nguồn để gửi cho AI.
 
@@ -526,7 +576,7 @@ def retrieve(
         reason_prefix = ""
 
     if retrievers is None:
-        retrievers = default_retrievers(conn, scope)
+        retrievers = default_retrievers(conn, scope, local_only=local_only)
     if local_only:
         retrievers = local_retrievers(retrievers)
         reranker = False
@@ -571,15 +621,23 @@ def retrieve(
             merged.sort(key=lambda c: (order.get(c.source_id, 0), c.position))
             _trim_overlaps(merged)
             read = sum(c.token_estimate for c in focused)
+            target_total = focus_mod.focus_tokens(conn, target)
             names = ", ".join(target.labels[:3]) + ("…" if len(target.labels) > 3 else "")
             kw = {"names": names, "n": len(focused), "tokens": _fmt(read)}
-            text = (tr("Đọc trọn {names} ({n} đoạn, ~{tokens} token) và thêm {more} đoạn liên quan khác.",
-                       more=len(rest), **kw) if rest else
-                    tr("Đọc trọn {names} ({n} đoạn, ~{tokens} token).", **kw))
+            if target_total > read and focus_budget < target_total:
+                kw["total"] = _fmt(target_total)
+                text = (tr("Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token) và thêm {more} đoạn liên quan khác.",
+                           more=len(rest), **kw) if rest else
+                        tr("Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token).", **kw))
+            else:
+                text = (tr("Đọc trọn {names} ({n} đoạn, ~{tokens} token) và thêm {more} đoạn liên quan khác.",
+                           more=len(rest), **kw) if rest else
+                        tr("Đọc trọn {names} ({n} đoạn, ~{tokens} token).", **kw))
             return result("search", merged, f"{reason_prefix}{text}{ranked_note()}")
 
     hits = rerank(_fused_hits(conn, query, scope, top_k * 3, retrievers, extra, outcome)) if query else None
-    chunks, matched = _search(conn, query, scope, top_k, max_tokens, retrievers, neighbors, hits=hits)
+    chunks, matched = _search(conn, query, scope, top_k, max_tokens, retrievers, neighbors, hits=hits,
+                              fallback_leading=fallback_leading)
     if matched:
         reason = reason_prefix + tr("Lấy {n} đoạn liên quan nhất.", n=len(chunks)) + ranked_note()
     else:

@@ -39,7 +39,8 @@ def _wait(pred, timeout=2.0):
     return False
 
 
-def test_status_reports_version_and_no_update(client, ctl):
+def test_status_reports_version_and_no_update(client, ctl, monkeypatch):
+    monkeypatch.setattr(system, "update_reasons", lambda fresh=False: [])
     body = client.get("/api/system?fresh=true").json()
     assert body["version"] == __version__ and re.fullmatch(r"\d+\.\d+(\.\d+)?", __version__)  # vd. "1.2", "1.6.5"
     assert body["mode"] == "start" and body["managed"] and body["can_restart"]
@@ -108,7 +109,8 @@ def test_launcher_builds_for_every_file_that_offers_an_update(monkeypatch, tmp_p
         os.utime(f, (old, old))
 
 
-def test_update_button_disabled_when_nothing_new(client, ctl):
+def test_update_button_disabled_when_nothing_new(client, ctl, monkeypatch):
+    monkeypatch.setattr(system, "update_reasons", lambda fresh=False: [])
     control, stopped = ctl
     r = client.post("/api/system/update")
     assert r.status_code == 409 and "mới nhất" in r.json()["detail"]
@@ -158,6 +160,13 @@ def test_shutdown_is_blocked_for_other_websites(client, ctl):
     assert r.status_code == 403
     time.sleep(0.05)
     assert not control.exists() and not stopped
+
+
+def test_is_newer_orders_prerelease_before_final():
+    assert system.is_newer("1.10.2", "1.10.2-beta") is True
+    assert system.is_newer("1.10.2-beta", "1.10.2") is False
+    assert system.is_newer("1.10.3", "1.10.2") is True
+    assert system.is_newer("1.10.2", "1.10.2") is False
 
 
 def test_registered_uvicorn_server_is_asked_to_exit(monkeypatch):

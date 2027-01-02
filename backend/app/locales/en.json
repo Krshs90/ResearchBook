@@ -35,8 +35,6 @@
  "$0.50 / $3 mỗi 1M token vào/ra (audio input: $1 / 1M)": "$0.50 / $3 per 1M tokens in/out (audio input: $1 / 1M)",
  "$0.70 / $2.10 mỗi 1M token; luôn suy luận": "$0.70 / $2.10 per 1M tokens; always reasons",
  "$0.75 / $3.75 mỗi 1M token (giá tới 31/12/2026)": "$0.75 / $3.75 per 1M tokens (price until 31/12/2026)",
- "$0.75 / $3.75 mỗi 1M token (tăng lên $1.50 / $7.50 từ 01/01/2027)": "$0.75 / $3.75 per 1M tokens (rising to $1.50 / $7.50 from 01/01/2027)",
- "$0.75 / $3.75 mỗi 1M token (tăng lên $1.50 / $7.50 từ 01/01/2027) (chuyển sang Gemini 3.8 Flash từ 01/12/2026)": "$0.75 / $3.75 per 1M tokens (rising to $1.50 / $7.50 from 01/01/2027) (points to Gemini 3.8 Flash from 01/12/2026)",
  "$0.80 / $3.10 mỗi 1M token (giá gốc của hãng, không cộng thêm)": "$0.80 / $3.10 per 1M tokens (provider's list price, no markup)",
  "$0.80 / $4.00 mỗi 1M token (bản xem trước)": "$0.80 / $4.00 per 1M tokens (preview)",
  "$1 / $5 mỗi 1M token (giá gốc của hãng, không cộng thêm)": "$1 / $5 per 1M tokens (provider's list price, no markup)",
@@ -55,6 +53,8 @@
  "$1.40 / $4.40 mỗi 1M token (tắt được suy luận; chỉ đọc chữ)": "$1.40 / $4.40 per 1M tokens (reasoning can be turned off; text only)",
  "$1.50 / $4.50 mỗi 1M token": "$1.50 / $4.50 per 1M tokens",
  "$1.50 / $4.50 mỗi 1M token (giá gốc của hãng, không cộng thêm)": "$1.50 / $4.50 per 1M tokens (provider's list price, no markup)",
+ "$1.50 / $7.50 mỗi 1M token (áp dụng từ 01/01/2027)": "$1.50 / $7.50 per 1M tokens (effective 01/01/2027)",
+ "$1.50 / $7.50 mỗi 1M token (áp dụng từ 01/01/2027) (chuyển sang Gemini 3.8 Flash từ 01/12/2026)": "$1.50 / $7.50 per 1M tokens (effective 01/01/2027) (moves to Gemini 3.8 Flash on 01/12/2026)",
  "$1.50 / $7.50 mỗi 1M token vào/ra; có gói miễn phí": "$1.50 / $7.50 per 1M tokens in/out; free tier available",
  "$1.50 / $7.50 mỗi 1M token; cần gói GOAT trở lên": "$1.50 / $7.50 per 1M tokens; requires the GOAT plan or higher",
  "$10 / $50 mỗi 1M token vào/ra": "$10 / $50 per 1M tokens in/out",
@@ -881,6 +881,14 @@
  "Đọc hiểu tiếng Việt và hơn 100 ngôn ngữ tốt nhất trong các bộ chạy trên máy, đọc trọn cả đoạn dài. Nặng: đọc tài liệu chậm hơn bộ nhẹ khoảng 3 lần.": "The best on-device engine for Vietnamese and 100+ languages, and it reads long passages in full. Heavy: reads documents about 3 times slower than the light engines.",
  "Đọc hiểu tài liệu tiếng Việt, tiếng Anh và tiếng Pháp. Bản nhẹ, đủ cho hầu hết tài liệu.": "Understands Vietnamese, English and French documents. The light version, enough for most documents.",
  "Đọc lại các đoạn tìm được cùng câu hỏi rồi đưa đoạn sát ý nhất lên đầu, ngay trên máy: miễn phí, không cần key, hỗ trợ tiếng Việt. Mỗi câu hỏi chờ thêm khoảng 5-10 giây. Cài xong, bật ở Cài đặt → Đọc hiểu nguồn.": "Rereads the passages found together with your question and moves the most relevant ones to the top, right on your computer: free, no key needed, supports Vietnamese. Each question waits about 5-10 extra seconds. After installing, turn it on in Settings → Source understanding.",
+ "Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token) và thêm {more} đoạn liên quan khác.": {
+  "one": "Read part of {names} ({n} passage, ~{tokens}/{total} tokens) plus {more} other relevant passages.",
+  "other": "Read part of {names} ({n} passages, ~{tokens}/{total} tokens) plus {more} other relevant passages."
+ },
+ "Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token).": {
+  "one": "Read part of {names} ({n} passage, ~{tokens}/{total} tokens).",
+  "other": "Read part of {names} ({n} passages, ~{tokens}/{total} tokens)."
+ },
  "Đọc theo ngữ cảnh, rất rẻ; đọc tiếng Việt tốt (bảng xếp hạng cộng đồng).": "Contextual and very cheap; good at Vietnamese (community leaderboard).",
  "Đọc tiếng Việt tốt nhất trong các API trả phí (bảng xếp hạng cộng đồng). Có gói miễn phí.": "Best at Vietnamese among paid APIs (community leaderboard). Has a free tier.",
  "Đọc trọn {names} ({n} đoạn, ~{tokens} token) và thêm {more} đoạn liên quan khác.": {

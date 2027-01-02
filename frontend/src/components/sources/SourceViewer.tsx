@@ -5,6 +5,7 @@ import type { PageStart } from "../../api/types";
 import { t } from "../../i18n";
 import { IconButton } from "../common/ui";
 import { EV_TEMPLATE_ON_SOURCE, fire } from "../../lib/shortcuts";
+import { utf16Offsets } from "../../lib/utf16";
 import { SourceIcon } from "./SourceIcon";
 import { parseBlocks, wrapMarks, type Block, type Piece } from "./sourceFormat";
 
@@ -38,8 +39,9 @@ export default function SourceViewer({
   // Tách khối một lần cho mỗi văn bản (nguồn dài vài trăm nghìn ký tự).
   const blocks = useMemo(() => parseBlocks(text), [text]);
 
-  const hlStart = hl ? Math.max(0, Math.min(hl.start, text.length)) : -1;
-  const hlEnd = hl ? Math.max(hlStart, Math.min(hl.end, text.length)) : -1;
+  const toUtf16 = useMemo(() => utf16Offsets(text), [text]);
+  const hlStart = hl ? toUtf16(hl.start) : -1;
+  const hlEnd = hl ? Math.max(hlStart, toUtf16(hl.end)) : -1;
 
   useEffect(() => {
     if (!hl || !content.data) return;
@@ -64,12 +66,13 @@ export default function SourceViewer({
     if (!pages.length || !blocks.length) return map;
     let bi = 0;
     for (const p of [...pages].sort((a, b) => a.offset - b.offset)) {
-      while (bi + 1 < blocks.length && blocks[bi + 1].start <= p.offset) bi++;
-      const idx = blocks[bi].start >= p.offset || bi + 1 >= blocks.length ? bi : bi + 1;
+      const off = toUtf16(p.offset);
+      while (bi + 1 < blocks.length && blocks[bi + 1].start <= off) bi++;
+      const idx = blocks[bi].start >= off || bi + 1 >= blocks.length ? bi : bi + 1;
       if (!map.has(idx)) map.set(idx, p);
     }
     return map;
-  }, [pages, blocks]);
+  }, [pages, blocks, toUtf16]);
 
   const src = content.data?.source;
 

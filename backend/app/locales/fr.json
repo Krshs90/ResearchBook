@@ -35,8 +35,6 @@
  "$0.50 / $3 mỗi 1M token vào/ra (audio input: $1 / 1M)": "$0.50 / $3 par 1M tokens entrée/sortie (entrée audio : $1 / 1M)",
  "$0.70 / $2.10 mỗi 1M token; luôn suy luận": "$0.70 / $2.10 par 1M tokens ; raisonne toujours",
  "$0.75 / $3.75 mỗi 1M token (giá tới 31/12/2026)": "$0.75 / $3.75 par 1M tokens (prix jusqu'au 31/12/2026)",
- "$0.75 / $3.75 mỗi 1M token (tăng lên $1.50 / $7.50 từ 01/01/2027)": "$0.75 / $3.75 par 1M tokens (passe à $1.50 / $7.50 à partir du 01/01/2027)",
- "$0.75 / $3.75 mỗi 1M token (tăng lên $1.50 / $7.50 từ 01/01/2027) (chuyển sang Gemini 3.8 Flash từ 01/12/2026)": "$0.75 / $3.75 par 1M tokens (passe à $1.50 / $7.50 à partir du 01/01/2027) (redirigé vers Gemini 3.8 Flash à partir du 01/12/2026)",
  "$0.80 / $3.10 mỗi 1M token (giá gốc của hãng, không cộng thêm)": "$0.80 / $3.10 par 1M tokens (prix du fournisseur, sans majoration)",
  "$0.80 / $4.00 mỗi 1M token (bản xem trước)": "$0.80 / $4.00 par 1M tokens (préversion)",
  "$1 / $5 mỗi 1M token (giá gốc của hãng, không cộng thêm)": "$1 / $5 par 1M tokens (prix du fournisseur, sans majoration)",
@@ -55,6 +53,8 @@
  "$1.40 / $4.40 mỗi 1M token (tắt được suy luận; chỉ đọc chữ)": "$1.40 / $4.40 par 1M tokens (raisonnement désactivable ; texte uniquement)",
  "$1.50 / $4.50 mỗi 1M token": "$1.50 / $4.50 par 1M tokens",
  "$1.50 / $4.50 mỗi 1M token (giá gốc của hãng, không cộng thêm)": "$1.50 / $4.50 par 1M tokens (prix du fournisseur, sans majoration)",
+ "$1.50 / $7.50 mỗi 1M token (áp dụng từ 01/01/2027)": "$1.50 / $7.50 par 1M de tokens (à compter du 01/01/2027)",
+ "$1.50 / $7.50 mỗi 1M token (áp dụng từ 01/01/2027) (chuyển sang Gemini 3.8 Flash từ 01/12/2026)": "$1.50 / $7.50 par 1M de tokens (à compter du 01/01/2027) (bascule vers Gemini 3.8 Flash le 01/12/2026)",
  "$1.50 / $7.50 mỗi 1M token vào/ra; có gói miễn phí": "$1.50 / $7.50 par 1M tokens entrée/sortie ; offre gratuite disponible",
  "$1.50 / $7.50 mỗi 1M token; cần gói GOAT trở lên": "$1.50 / $7.50 par 1M tokens ; nécessite l'offre GOAT ou supérieure",
  "$10 / $50 mỗi 1M token vào/ra": "$10 / $50 par 1M tokens entrée/sortie",
@@ -881,6 +881,14 @@
  "Đọc hiểu tiếng Việt và hơn 100 ngôn ngữ tốt nhất trong các bộ chạy trên máy, đọc trọn cả đoạn dài. Nặng: đọc tài liệu chậm hơn bộ nhẹ khoảng 3 lần.": "Le meilleur moteur local pour le vietnamien et plus de 100 langues, qui lit les longs passages en entier. Lourd : lit les documents environ 3 fois plus lentement que les moteurs légers.",
  "Đọc hiểu tài liệu tiếng Việt, tiếng Anh và tiếng Pháp. Bản nhẹ, đủ cho hầu hết tài liệu.": "Comprend les documents en vietnamien, en anglais et en français. Version légère, suffisante pour la plupart des documents.",
  "Đọc lại các đoạn tìm được cùng câu hỏi rồi đưa đoạn sát ý nhất lên đầu, ngay trên máy: miễn phí, không cần key, hỗ trợ tiếng Việt. Mỗi câu hỏi chờ thêm khoảng 5-10 giây. Cài xong, bật ở Cài đặt → Đọc hiểu nguồn.": "Relit les passages trouvés avec votre question et place les plus pertinents en tête, directement sur votre ordinateur : gratuit, sans clé, prend en charge le vietnamien. Chaque question attend environ 5 à 10 secondes de plus. Une fois installé, activez-le dans Paramètres → Compréhension des sources.",
+ "Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token) và thêm {more} đoạn liên quan khác.": {
+  "one": "Lu une partie de {names} ({n} passage, ~{tokens}/{total} tokens) et {more} autres passages pertinents.",
+  "other": "Lu une partie de {names} ({n} passages, ~{tokens}/{total} tokens) et {more} autres passages pertinents."
+ },
+ "Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token).": {
+  "one": "Lu une partie de {names} ({n} passage, ~{tokens}/{total} tokens).",
+  "other": "Lu une partie de {names} ({n} passages, ~{tokens}/{total} tokens)."
+ },
  "Đọc theo ngữ cảnh, rất rẻ; đọc tiếng Việt tốt (bảng xếp hạng cộng đồng).": "Contextuel et très bon marché ; bon en vietnamien (classement communautaire).",
  "Đọc tiếng Việt tốt nhất trong các API trả phí (bảng xếp hạng cộng đồng). Có gói miễn phí.": "Le meilleur en vietnamien parmi les API payantes (classement communautaire). Offre gratuite disponible.",
  "Đọc trọn {names} ({n} đoạn, ~{tokens} token) và thêm {more} đoạn liên quan khác.": {

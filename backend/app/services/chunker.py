@@ -67,6 +67,20 @@ class _Unit:
     is_heading: bool
 
 
+def _max_fit_end(text: str, start: int, end: int, max_tokens: int) -> int:
+    """Vị trí cắt lớn nhất trong (start, end] sao cho estimate_tokens(text[start:cut]) <= max_tokens."""
+    lo, hi = start + 1, end
+    best = start + 1
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if estimate_tokens(text[start:mid]) <= max_tokens:
+            best = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return best
+
+
 def _split_long(text: str, start: int, end: int, max_tokens: int) -> list[tuple[int, int]]:
     """Cắt một khoảng quá dài theo từ, mỗi mảnh <= max_tokens."""
     pieces: list[tuple[int, int]] = []
@@ -79,9 +93,9 @@ def _split_long(text: str, start: int, end: int, max_tokens: int) -> list[tuple[
             pieces.append((piece_start, piece_end))
             piece_start = m.start()
         piece_end = m.end()
-        # Một "từ" khổng lồ (vd chuỗi base64): cắt cứng theo ký tự.
+        # Một "từ" khổng lồ (vd chuỗi base64 hoặc đoạn CJK không dấu cách): cắt theo estimate_tokens thật.
         while estimate_tokens(text[piece_start:piece_end]) > max_tokens and piece_end - piece_start > 1:
-            cut = piece_start + max_tokens * 4
+            cut = _max_fit_end(text, piece_start, piece_end, max_tokens)
             if cut >= piece_end:
                 break
             pieces.append((piece_start, cut))
@@ -120,7 +134,12 @@ def _units(text: str, max_tokens: int) -> list[_Unit]:
         h = _HEADING.match(para.group(0)) if "\n" not in para.group(0) else None
         if h:
             heading = h.group(2).strip().strip("#").strip() or heading
-            units.append(_Unit(p_start, p_end, estimate_tokens(para.group(0)), heading, True))
+            tokens = estimate_tokens(para.group(0))
+            if tokens <= max_tokens:
+                units.append(_Unit(p_start, p_end, tokens, heading, True))
+            else:
+                for idx, (ps, pe) in enumerate(_split_long(text, p_start, p_end, max_tokens)):
+                    units.append(_Unit(ps, pe, estimate_tokens(text[ps:pe]), heading, idx == 0))
             continue
         for s, e in _sentences(text, p_start, p_end):
             tokens = estimate_tokens(text[s:e])

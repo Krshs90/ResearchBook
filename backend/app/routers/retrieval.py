@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from dataclasses import asdict, dataclass
 
@@ -15,6 +16,7 @@ from ..retrieval.base import RetrievedChunk
 from ..schemas import (EmbeddingChoice, EmbeddingOption, GlobalSearchHit, GlobalSearchRequest, GlobalSearchResponse,
                        IndexStatus, RetrieveRequest, RetrieveResponse)
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["retrieval"])
 
 
@@ -80,8 +82,12 @@ def global_search(db: sqlite3.Connection, query: str, per_notebook: int) -> Glob
         if not sources:
             continue
         searched += 1
-        result = retrieve(db, nb["id"], query, mode="search", top_k=per_notebook,  # type: ignore[arg-type]
-                          local_only=True)
+        try:
+            result = retrieve(db, nb["id"], query, mode="search", top_k=per_notebook,  # type: ignore[arg-type]
+                              fallback_leading=False, local_only=True)
+        except Exception:  # noqa: BLE001 - một notebook lỗi không làm hỏng kết quả của các notebook khác
+            log.exception("Lỗi tìm kiếm trong notebook %s", nb["id"])
+            continue
         retrievers.update(result.retrievers)
         labels = load_page_labels(db, {c.source_id for c in result.chunks})
         for rank, c in enumerate(result.chunks[:per_notebook]):
@@ -109,14 +115,14 @@ def search_all(body: GlobalSearchRequest, db: sqlite3.Connection = Depends(get_d
 
 
 @router.get("/notebooks/{notebook_id}/index-status", response_model=IndexStatus)
-def index_status_endpoint(notebook_id: str, db: sqlite3.Connection = Depends(get_db)):
+def index_status_endpoint(notebook_id: str, auto_start: bool = True, db: sqlite3.Connection = Depends(get_db)):
     """Tiến độ "mã hoá" (chỉ mục tìm theo ý nghĩa) của notebook. Còn đoạn chưa nhúng mà không có lượt
-    nào đang chạy thì khởi động một lượt (tự phục hồi sau khi tải model / khởi động lại)."""
+    nào đang chạy thì khởi động một lượt khi auto_start=True (mặc định)."""
     from ..retrieval.embedding import embed_in_background, index_status
 
     _notebook_or_404(db, notebook_id)
     st = index_status(db, notebook_id)
-    if st["enabled"] and st["phase"] in ("indexing", "downloading"):
+    if auto_start and st["enabled"] and st["phase"] in ("indexing", "downloading"):
         embed_in_background(notebook_id)
     return IndexStatus(**st)
 

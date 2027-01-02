@@ -143,3 +143,8 @@ test("headings keep C# and numbered lists keep their numbers, like the .pptx", (
   assert.deepEqual(slideItems(deck.slides[0].body).items.map(markerNumber), [5, 6]);
   assert.deepEqual(slideItems(deck.slides[1].body).items.map((i) => i.marker), ["1.", "2.", "", "3.", "", "1."]);
 });
+
+test("intervals and inline code on a slide are not citations", () => {
+  assert.deepEqual(stripCites("Trên đoạn [0, 1] với `a[0]` [2]."), ["Trên đoạn [0, 1] với `a[0]`.", [2]]);
+  assert.deepEqual(stripCites("Ý [1000]."), ["Ý.", [1000]]);
+});

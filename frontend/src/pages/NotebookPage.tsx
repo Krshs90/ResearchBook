@@ -134,14 +134,15 @@ function ColumnResizer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const clamp = (w: number) => {
+  const maxWidth = () => {
     const grid = gridEl();
     const total = grid ? grid.getBoundingClientRect().width : 1400;
     // Chừa chỗ cho cột Trò chuyện (440) + cột bên kia (đo thật) + khe + lề.
     const other = grid?.querySelector<HTMLElement>(`:scope > [data-col=${otherSide}]`)?.getBoundingClientRect().width ?? 272;
-    const max = Math.max(minW, total - CHAT_MIN - other - 40);
-    return Math.round(Math.min(Math.max(w, minW), max));
+    return Math.round(Math.max(minW, total - CHAT_MIN - other - 40));
   };
+
+  const clamp = (w: number) => Math.round(Math.min(Math.max(w, minW), maxWidth()));
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || dragCleanup.current) return;
@@ -171,6 +172,9 @@ function ColumnResizer({
       ref={selfRef}
       role="separator"
       aria-orientation="vertical"
+      aria-valuemin={minW}
+      aria-valuemax={maxWidth()}
+      aria-valuenow={Math.round(currentWidth())}
       aria-label={t("Kéo để đổi độ rộng cột {name} (nhấp đúp để về mặc định)", { name: colName })}
       title={t("Kéo để đổi độ rộng cột {name} · nhấp đúp để về mặc định", { name: colName })}
       tabIndex={0}

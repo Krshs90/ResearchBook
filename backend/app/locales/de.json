@@ -35,8 +35,6 @@
  "$0.50 / $3 mỗi 1M token vào/ra (audio input: $1 / 1M)": "$0.50 / $3 pro 1 Mio. Token Ein-/Ausgabe (Audio-Eingabe: $1 / 1 Mio.)",
  "$0.70 / $2.10 mỗi 1M token; luôn suy luận": "$0.70 / $2.10 pro 1 Mio. Token; Reasoning immer aktiv",
  "$0.75 / $3.75 mỗi 1M token (giá tới 31/12/2026)": "$0.75 / $3.75 pro 1 Mio. Token (Preis bis 31.12.2026)",
- "$0.75 / $3.75 mỗi 1M token (tăng lên $1.50 / $7.50 từ 01/01/2027)": "$0.75 / $3.75 pro 1 Mio. Token (steigt ab 01.01.2027 auf $1.50 / $7.50)",
- "$0.75 / $3.75 mỗi 1M token (tăng lên $1.50 / $7.50 từ 01/01/2027) (chuyển sang Gemini 3.8 Flash từ 01/12/2026)": "$0.75 / $3.75 pro 1 Mio. Token (steigt ab 01.01.2027 auf $1.50 / $7.50) (verweist ab 01.12.2026 auf Gemini 3.8 Flash)",
  "$0.80 / $3.10 mỗi 1M token (giá gốc của hãng, không cộng thêm)": "$0.80 / $3.10 pro 1 Mio. Token (Listenpreis des Anbieters, ohne Aufschlag)",
  "$0.80 / $4.00 mỗi 1M token (bản xem trước)": "$0.80 / $4.00 pro 1 Mio. Token (Vorschau)",
  "$1 / $5 mỗi 1M token (giá gốc của hãng, không cộng thêm)": "$1 / $5 pro 1 Mio. Token (Listenpreis des Anbieters, ohne Aufschlag)",
@@ -55,6 +53,8 @@
  "$1.40 / $4.40 mỗi 1M token (tắt được suy luận; chỉ đọc chữ)": "$1.40 / $4.40 pro 1 Mio. Token (Reasoning abschaltbar; nur Text)",
  "$1.50 / $4.50 mỗi 1M token": "$1.50 / $4.50 pro 1 Mio. Token",
  "$1.50 / $4.50 mỗi 1M token (giá gốc của hãng, không cộng thêm)": "$1.50 / $4.50 pro 1 Mio. Token (Listenpreis des Anbieters, ohne Aufschlag)",
+ "$1.50 / $7.50 mỗi 1M token (áp dụng từ 01/01/2027)": "$1.50 / $7.50 pro 1M Token (gültig ab 01.01.2027)",
+ "$1.50 / $7.50 mỗi 1M token (áp dụng từ 01/01/2027) (chuyển sang Gemini 3.8 Flash từ 01/12/2026)": "$1.50 / $7.50 pro 1M Token (gültig ab 01.01.2027) (wechselt am 01.12.2026 zu Gemini 3.8 Flash)",
  "$1.50 / $7.50 mỗi 1M token vào/ra; có gói miễn phí": "$1.50 / $7.50 pro 1 Mio. Token Ein-/Ausgabe; kostenlose Stufe verfügbar",
  "$1.50 / $7.50 mỗi 1M token; cần gói GOAT trở lên": "$1.50 / $7.50 pro 1 Mio. Token; erfordert den GOAT-Tarif oder höher",
  "$10 / $50 mỗi 1M token vào/ra": "$10 / $50 pro 1 Mio. Token Ein-/Ausgabe",
@@ -881,6 +881,14 @@
  "Đọc hiểu tiếng Việt và hơn 100 ngôn ngữ tốt nhất trong các bộ chạy trên máy, đọc trọn cả đoạn dài. Nặng: đọc tài liệu chậm hơn bộ nhẹ khoảng 3 lần.": "Die beste lokale Verständnis-Engine für Vietnamesisch und über 100 weitere Sprachen; liest auch lange Abschnitte vollständig. Groß: liest Dokumente etwa 3-mal langsamer als die leichten Engines.",
  "Đọc hiểu tài liệu tiếng Việt, tiếng Anh và tiếng Pháp. Bản nhẹ, đủ cho hầu hết tài liệu.": "Versteht vietnamesische, englische und französische Dokumente. Die schlanke Version, reicht für die meisten Dokumente.",
  "Đọc lại các đoạn tìm được cùng câu hỏi rồi đưa đoạn sát ý nhất lên đầu, ngay trên máy: miễn phí, không cần key, hỗ trợ tiếng Việt. Mỗi câu hỏi chờ thêm khoảng 5-10 giây. Cài xong, bật ở Cài đặt → Đọc hiểu nguồn.": "Liest die gefundenen Abschnitte zusammen mit deiner Frage noch einmal und stellt die passendsten nach oben – direkt auf deinem Computer: kostenlos, kein Schlüssel nötig, unterstützt Vietnamesisch. Jede Frage dauert etwa 5-10 Sekunden länger. Nach der Installation aktivierst du es unter Einstellungen → Verständnis.",
+ "Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token) và thêm {more} đoạn liên quan khác.": {
+  "one": "Teil von {names} gelesen ({n} Abschnitt, ~{tokens}/{total} Token) sowie {more} weitere relevante Abschnitte.",
+  "other": "Teil von {names} gelesen ({n} Abschnitte, ~{tokens}/{total} Token) sowie {more} weitere relevante Abschnitte."
+ },
+ "Đọc một phần {names} ({n} đoạn, ~{tokens}/{total} token).": {
+  "one": "Teil von {names} gelesen ({n} Abschnitt, ~{tokens}/{total} Token).",
+  "other": "Teil von {names} gelesen ({n} Abschnitte, ~{tokens}/{total} Token)."
+ },
  "Đọc theo ngữ cảnh, rất rẻ; đọc tiếng Việt tốt (bảng xếp hạng cộng đồng).": "Kontextbezogen und sehr günstig; gut bei Vietnamesisch (Community-Rangliste).",
  "Đọc tiếng Việt tốt nhất trong các API trả phí (bảng xếp hạng cộng đồng). Có gói miễn phí.": "Unter den kostenpflichtigen APIs am besten bei Vietnamesisch (Community-Rangliste). Mit kostenlosem Kontingent.",
  "Đọc trọn {names} ({n} đoạn, ~{tokens} token) và thêm {more} đoạn liên quan khác.": {

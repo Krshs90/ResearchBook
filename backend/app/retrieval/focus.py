@@ -36,6 +36,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..services.vi_text import HAN_CLASS
@@ -437,6 +438,44 @@ def _number_at(toks: list[str], i: int) -> tuple[int, int] | None:
     return (num[0], num[1]) if num else None
 
 
+_VI_ACCENT_CHAR = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]", re.I)
+_VI_TRAILING_AMBIG_NUM = frozenset({"tu", "sau", "nam"})
+_VI_STRUCT_STRICT = {"phan": "phần", "tuan": "tuần"}
+_VI_NUM_STRICT = {"tu": "tư", "bon": "bốn", "sau": "sáu", "nam": "năm"}
+_VI_AFTER_NUM_OK = frozenset({"noi", "la", "trinh", "co", "viet", "de", "gioi", "tom", "nhu", "ke", "giai", "ve"})
+
+
+def _looks_accented_vi(text: str) -> bool:
+    return bool(_VI_ACCENT_CHAR.search(text or ""))
+
+
+def _orig_tokens(text: str) -> list[str]:
+    return re.findall(r"[^\W_]+", (text or "").lower())
+
+
+def _is_ambiguous_false_positive(raw: list[str], orig: list[str], i: int, accented: bool) -> bool:
+    if i <= 0:
+        return False
+    prev_f = raw[i - 1]
+    cur_f = raw[i]
+    nxt_f = raw[i + 1] if i + 1 < len(raw) else ""
+    # French "un peu" / Spanish "un poco"
+    if cur_f == "un" and nxt_f in ("peu", "poco"):
+        return True
+    if prev_f not in _VI_STRUCT_STRICT and cur_f not in _VI_TRAILING_AMBIG_NUM:
+        return False
+    if accented and len(orig) == len(raw):
+        prev_o, cur_o = orig[i - 1], orig[i]
+        if prev_f in _VI_STRUCT_STRICT and prev_o != _VI_STRUCT_STRICT[prev_f]:
+            return True
+        if cur_f in _VI_NUM_STRICT and cur_o != _VI_NUM_STRICT[cur_f]:
+            return True
+    elif not accented and cur_f in _VI_TRAILING_AMBIG_NUM:
+        if nxt_f and nxt_f not in _VI_AFTER_NUM_OK:
+            return True
+    return False
+
+
 def tokens(text: str) -> list[str]:
     """Âm tiết đã chuẩn hoá: bỏ dấu, viết thường; số sau một từ chỉ cấu trúc ("chương", "điều", "part"...)
     quy về chữ số ("chương mười hai" -> chuong 12, "phần IV" -> phan 4, "chapter two" -> chapter 2,
@@ -445,6 +484,9 @@ def tokens(text: str) -> list[str]:
     tương tự ("capítulo dos" -> capitulo 2, "tercer capítulo" / "3.er capítulo" -> capitulo 3, "4.ª parte" ->
     parte 4); tiếng Đức ("Kapitel drei" / "drittes Kapitel" / "3. Kapitel" -> kapitel 3, "II. Teil" -> teil 2); tiếng
     Trung: mỗi chữ Hán một từ, "第三章" / "第3章" -> 章 3, "第二部分" -> 部分 2 (_zh_pass)."""
+    text = unicodedata.normalize("NFC", text or "")  # macOS hay gửi dấu tách rời (NFD): "phân tử" vẫn phải nhận ra dấu
+    accented = _looks_accented_vi(text)
+    orig = _orig_tokens(text) if accented else []
     raw = _TOKEN.findall(fold(text))
     if any(t >= "\u3000" for t in raw):
         raw = _zh_pass(raw)
@@ -452,11 +494,12 @@ def tokens(text: str) -> list[str]:
     i = 0
     while i < len(raw):
         if out and out[-1] in STRUCTURE_WORDS:
-            num = _parse_number(raw, i) if out[-1] not in _ES_DIGITS_ONLY else _es_digits(raw, i)
-            if num is not None:
-                out.append(str(num[0]))
-                i += num[1]
-                continue
+            if not _is_ambiguous_false_positive(raw, orig, i, accented):
+                num = _parse_number(raw, i) if out[-1] not in _ES_DIGITS_ONLY else _es_digits(raw, i)
+                if num is not None:
+                    out.append(str(num[0]))
+                    i += num[1]
+                    continue
         near = raw[i] not in STRUCTURE_WORDS and any(_tok(raw, i + k) in _LATIN_STRUCTURE for k in (1, 2, 3, 4))
         num = _parse_number(raw, i) if near else None
         if num is not None and num[2] and _tok(raw, i + num[1]) in _LATIN_STRUCTURE:
@@ -531,6 +574,73 @@ def title_blocks(conn: sqlite3.Connection, source_ids: tuple[str, ...] | list[st
             if (kept := [x for x in lines if seen.get(tuple(tokens(x)), 0) < 2])}
 
 
+_MD_HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$")
+_BARE_NUM_HEADING = re.compile(r"^(\d+(?:\.\d+)+)(?:[.):\s–—-]+|$)")
+
+
+def _heading_levels(conn: sqlite3.Connection, source_id: str) -> dict[str, int]:
+    """Cấp tiêu đề Markdown (# -> 1, ## -> 2, ...) đọc từ source_contents của một nguồn."""
+    row = conn.execute("SELECT text FROM source_contents WHERE source_id = ?", (source_id,)).fetchone()
+    if not row or not row[0]:
+        return {}
+    levels: dict[str, int] = {}
+    for line in row[0].splitlines():
+        m = _MD_HEADING.match(line)
+        if m:
+            key = " ".join(m.group(2).split())
+            levels.setdefault(key, len(m.group(1)))
+    return levels
+
+
+def _heading_rank(heading: str, md_levels: dict[str, int]) -> int:
+    key = " ".join((heading or "").split())
+    if key in md_levels:
+        return md_levels[key]
+    m = _BARE_NUM_HEADING.match(key)
+    if m:
+        return 1 + len(m.group(1).split("."))
+    t = tokens(key)
+    if t:
+        canon = _CANON.get(t[0], t[0])
+        if canon in ("part", "book", "volume"):
+            return 1
+        if canon in ("chapter", "appendix"):
+            return 2
+        if len(t) >= 2 and t[1].isdigit():
+            # e.g. "Mục 3.2" -> depth 3, "Mục 3.2.1" -> depth 4
+            j = 2
+            while j < len(t) and t[j].isdigit():
+                j += 1
+            if j > 2:
+                return 1 + (j - 1)
+            return 3
+    return 5
+
+
+def _section_rows(conn: sqlite3.Connection, source_id: str, heading: str, columns: str) -> list[sqlite3.Row]:
+    """Lấy các đoạn thuộc mục `heading`, gồm cả các mục con cho tới tiêu đề cùng cấp hoặc cao hơn kế tiếp.
+    Tiêu đề lặp lại trong nguồn (vd. "Điều 5" của nhiều luật gộp chung một tệp): đọc mọi chỗ có tiêu đề đó."""
+    all_rows = conn.execute(
+        f"SELECT {columns} FROM chunks c JOIN sources s ON s.id = c.source_id"
+        f" WHERE c.source_id = ? ORDER BY c.position",
+        (source_id,),
+    ).fetchall()
+    md_levels = _heading_levels(conn, source_id)
+    target = " ".join((heading or "").split())
+    start_rank = _heading_rank(target, md_levels)
+    out: list[sqlite3.Row] = []
+    inside = False
+    for r in all_rows:
+        h = " ".join((r["heading"] or "").split())
+        if h == target:
+            inside = True
+        elif h and inside and _heading_rank(h, md_levels) <= start_rank:
+            inside = False
+        if inside:
+            out.append(r)
+    return out
+
+
 def _heading_phrases(heading: str) -> list[list[str]]:
     """Các cụm của một tiêu đề dùng để khớp: cả tiêu đề, nhãn và phần tên sau nhãn.
 
@@ -562,28 +672,128 @@ class Focus:
         return bool(self.source_ids or self.sections)
 
 
+MAX_FOCUS_RANGE = 20
+_PLURAL_STRUCTURE = {
+    # English
+    "parts": "part", "chapters": "chapter", "books": "book", "volumes": "volume",
+    "sections": "section", "units": "unit", "lessons": "lesson", "modules": "module",
+    "articles": "article", "appendices": "appendix", "weeks": "week", "sessions": "session",
+    "episodes": "episode", "acts": "act", "scenes": "scene", "tables": "table",
+    "figures": "figure", "steps": "step", "levels": "level", "days": "day",
+    "nights": "night", "paragraphs": "paragraph", "clauses": "clause", "annexes": "annex",
+    "stages": "stage", "phases": "phase", "rounds": "round", "verses": "verse",
+    "cantos": "canto", "exercises": "exercise", "problems": "problem",
+    "questions": "question", "items": "item",
+    # French
+    "chapitres": "chapitre", "parties": "partie", "livres": "livre", "tomes": "tome",
+    "lecons": "lecon", "semaines": "semaine", "seances": "seance", "actes": "acte",
+    "tableaux": "tableau", "etapes": "etape", "niveaux": "niveau", "jours": "jour",
+    "titres": "titre", "paragraphes": "paragraphe", "alineas": "alinea",
+    "unites": "unite", "exercices": "exercice", "problemes": "probleme",
+    "sequences": "sequence", "themes": "theme",
+    # Spanish
+    "capitulos": "capitulo", "partes": "parte", "libros": "libro", "tomos": "tomo",
+    "volumenes": "volumen", "secciones": "seccion", "lecciones": "leccion",
+    "articulos": "articulo", "anexos": "anexo", "apendices": "apendice",
+    "semanas": "semana", "sesiones": "sesion", "episodios": "episodio", "actos": "acto",
+    "escenas": "escena", "tablas": "tabla", "cuadros": "cuadro", "figuras": "figura",
+    "graficos": "grafico", "pasos": "paso", "etapas": "etapa", "fases": "fase",
+    "niveles": "nivel", "dias": "dia", "jornadas": "jornada", "unidades": "unidad",
+    "titulos": "titulo", "ejercicios": "ejercicio", "problemas": "problema",
+    "preguntas": "pregunta", "temas": "tema", "modulos": "modulo",
+    "parrafos": "parrafo", "clausulas": "clausula",
+    # German
+    "teile": "teil", "abschnitte": "abschnitt", "bande": "band", "baende": "band",
+    "lektionen": "lektion", "einheiten": "einheit", "anhange": "anhang",
+    "anhaenge": "anhang", "anlagen": "anlage", "wochen": "woche", "sitzungen": "sitzung",
+    "akte": "akt", "szenen": "szene", "folgen": "folge", "tabellen": "tabelle",
+    "abbildungen": "abbildung", "schritte": "schritt", "stufen": "stufe", "tage": "tag",
+    "absatze": "absatz", "absaetze": "absatz", "ubungen": "ubung", "aufgaben": "aufgabe",
+    "fragen": "frage", "module": "modul", "themen": "thema", "paragrafen": "paragraf",
+}
+_LIST_WORDS = sorted((STRUCTURE_WORDS - _ZH_STRUCTURE) | set(_PLURAL_STRUCTURE), key=len, reverse=True)
+_LIST_WORD_ALT = "|".join(re.escape(w) for w in _LIST_WORDS)
+_LIST_SEP = r"(?:,|;|\b(?:va|and|et|y|und|den|to|bis|a)\b|[-–—])"
+_FOCUS_LIST = re.compile(
+    rf"\b({_LIST_WORD_ALT})\s+(\d{{1,3}}(?:\s*{_LIST_SEP}\s*\d{{1,3}})+)\b"
+)
+_FOCUS_SINGLE_PLURAL = re.compile(
+    rf"\b({'|'.join(re.escape(w) for w in sorted(_PLURAL_STRUCTURE, key=len, reverse=True))})\s+(\d{{1,3}})\b"
+)
+_RANGE_EXPR = re.compile(r"(\d{1,3})\s*(?:[-–—]|\b(?:den|to|bis|a)\b)\s*(\d{1,3})")
+
+
+def _expand_focus_query(query: str) -> str:
+    """Mở rộng danh sách / khoảng số chương trong câu hỏi: 'chương 1, 2 và 3' -> 'chương 1 chương 2 chương 3',
+    'chương 1-3' -> 'chương 1 chương 2 chương 3', 'chapters 1 and 3' -> 'chapter 1 chapter 3'."""
+    text = unicodedata.normalize("NFC", query or "")
+    folded = fold(text)
+    if len(folded) != len(text):  # "3. Kapitel", "ß"...: bỏ dấu làm đổi độ dài, không đối chiếu được từng ký tự
+        text = folded
+
+    def repl_list(m: re.Match) -> str:
+        word = _PLURAL_STRUCTURE.get(m.group(1), m.group(1))
+        tail = m.group(2)
+        nums: list[int] = []
+        pos = 0
+        for rm in _RANGE_EXPR.finditer(tail):
+            nums.extend(int(x) for x in re.findall(r"\d{1,3}", tail[pos:rm.start()]))
+            a, b = int(rm.group(1)), int(rm.group(2))
+            if 0 <= b - a <= MAX_FOCUS_RANGE:
+                nums.extend(range(a, b + 1))
+            else:
+                nums.extend([a, b])
+            pos = rm.end()
+        nums.extend(int(x) for x in re.findall(r"\d{1,3}", tail[pos:]))
+        if not nums:
+            return m.group(0)
+        unique = list(dict.fromkeys(nums))
+        return " ".join(f"{word} {n}" for n in unique)
+
+    def expand(pattern: re.Pattern[str], repl: Callable[[re.Match], str]) -> None:
+        """Tìm trên bản bỏ dấu nhưng thay trong câu gốc: chữ quanh đó giữ dấu để tokens() phân biệt "phân tử" / "phần tư"."""
+        nonlocal text, folded
+        kept: list[str] = []
+        plain: list[str] = []
+        pos = 0
+        for m in pattern.finditer(folded):
+            new = repl(m)
+            kept += [text[pos:m.start()], new]
+            plain += [folded[pos:m.start()], new]
+            pos = m.end()
+        text, folded = "".join(kept) + text[pos:], "".join(plain) + folded[pos:]
+
+    expand(_FOCUS_LIST, repl_list)
+    expand(_FOCUS_SINGLE_PLURAL, lambda m: f"{_PLURAL_STRUCTURE[m.group(1)]} {m.group(2)}")
+    return text
+
+
 def find_focus(conn: sqlite3.Connection, scope: Scope, query: str) -> Focus:
     """Nguồn / chương mà câu hỏi gọi đúng tên. Không khớp gì -> Focus rỗng."""
     focus = Focus()
-    q = tokens(query)
+    q = tokens(_expand_focus_query(query))
     if not q or not scope.source_ids:
         return focus
     marks = ",".join("?" for _ in scope.source_ids)
     titles = {r[0]: r[1] for r in conn.execute(
         f"SELECT id, title FROM sources WHERE id IN ({marks})", scope.source_ids)}
     blocks = title_blocks(conn, scope.source_ids)
-    # Tên nguồn và khối tiêu đề: chỉ những cụm đủ đặc trưng (_usable) mới được dùng để khớp.
+    # Tên nguồn và khối tiêu đề: tách cụm giống tiêu đề mục (_heading_phrases) để "Chapter 3 - Genetics.docx" khớp
+    # với câu hỏi "chapter 3"; chỉ những cụm đủ đặc trưng (_usable) mới được dùng để khớp.
+    label_hit = False
     for sid in scope.source_ids:
-        phrases = [tokens(titles.get(sid, ""))] + [tokens(x) for x in blocks.get(sid, [])]
-        if any(_usable(p) and _contains(q, p) for p in phrases):
+        title = titles.get(sid, "")
+        phrases = _heading_phrases(title) + [tokens(x) for x in blocks.get(sid, [])]
+        matched = [p for p in phrases if _usable(p) and _contains(q, p)]
+        if matched:
             focus.source_ids.append(sid)
             sub = " · ".join(blocks.get(sid, []))
-            focus.labels.append(f"{titles.get(sid, '')}" + (f" ({sub})" if sub else ""))
+            focus.labels.append(f"{title}" + (f" ({sub})" if sub else ""))
+            label_hit = label_hit or any(t.isdigit() for p in matched for t in p)
     rows = conn.execute(
         f"SELECT source_id, heading, MIN(position) FROM chunks WHERE source_id IN ({marks})"
         f" AND heading IS NOT NULL AND heading <> '' GROUP BY source_id, heading ORDER BY source_id, 3",
         scope.source_ids).fetchall()
-    label_hit = False
     for sid, heading, _ in rows:
         matched = [p for p in _heading_phrases(heading) if _contains(q, p)]
         if matched:
@@ -598,10 +808,26 @@ def find_focus(conn: sqlite3.Connection, scope: Scope, query: str) -> Focus:
     if not label_hit and any(t.isdigit() and _CANON.get(prev) for prev, t in zip(q, q[1:])):
         cq = _canon(q)
         cq_par = ["section" if x in _PARAGRAPH else c for x, c in zip(q, cq)]  # "Paragraph 5" = "§ 5" (luật Đức)
+        for sid in scope.source_ids:
+            title = titles.get(sid, "")
+            label = _label(tokens(title))
+            if label and _CANON.get(label[0]) and sid not in focus.source_ids \
+                    and (_contains(cq, _canon(label)) or "§" in title and _contains(cq_par, _canon(label))):
+                focus.source_ids.append(sid)
+                sub = " · ".join(blocks.get(sid, []))
+                focus.labels.append(f"{title}" + (f" ({sub})" if sub else ""))
         for sid, heading, _ in rows:
             label = _label(tokens(heading))
-            if label and _CANON.get(label[0]) and (sid, heading) not in focus.sections \
+            bare = _BARE_NUM_HEADING.match(" ".join(heading.split()))
+            bare_label = ["section", *bare.group(1).split(".")] if bare else None
+            if (sid, heading) in focus.sections:
+                continue
+            if label and _CANON.get(label[0]) \
                     and (_contains(cq, _canon(label)) or "§" in heading and _contains(cq_par, _canon(label))):
+                focus.sections.append((sid, heading))
+                if sid not in focus.source_ids:
+                    focus.labels.append(" ".join(heading.split()))
+            elif bare_label and _contains(cq, bare_label):
                 focus.sections.append((sid, heading))
                 if sid not in focus.source_ids:
                     focus.labels.append(" ".join(heading.split()))
@@ -635,9 +861,14 @@ def focus_tokens(conn: sqlite3.Connection, focus: Focus) -> int:
     for sid in focus.source_ids:
         total += conn.execute("SELECT COALESCE(SUM(token_estimate), 0) FROM chunks WHERE source_id = ?",
                               (sid,)).fetchone()[0]
+    seen_ids: set[int] = set()
     for sid, heading in focus.sections:
-        total += conn.execute("SELECT COALESCE(SUM(token_estimate), 0) FROM chunks WHERE source_id = ?"
-                              " AND heading = ?", (sid, heading)).fetchone()[0]
+        if sid in focus.source_ids:
+            continue
+        for r in _section_rows(conn, sid, heading, "c.id, c.heading, c.token_estimate, c.position"):
+            if r["id"] not in seen_ids:
+                seen_ids.add(r["id"])
+                total += r["token_estimate"] or 0
     return total
 
 
@@ -677,9 +908,7 @@ def select_focus_chunks(conn: sqlite3.Connection, focus: Focus, budget: int,
     for sid, heading in focus.sections:
         if sid in focus.source_ids:
             continue  # đã nằm trong nguồn đọc trọn ở trên
-        rows = conn.execute(f"SELECT {columns} FROM chunks c JOIN sources s ON s.id = c.source_id"
-                            f" WHERE c.source_id = ? AND c.heading = ? ORDER BY c.position",
-                            (sid, heading)).fetchall()
+        rows = _section_rows(conn, sid, heading, columns)
         add_unit(rows, NAMED_BOOST)
 
     total = sum(r["token_estimate"] or 0 for _, _, rows in units for r in rows)
@@ -687,8 +916,45 @@ def select_focus_chunks(conn: sqlite3.Connection, focus: Focus, budget: int,
     if total <= budget:
         chosen = [rows for _, _, rows in units]
     else:
+        named_units = [u for u in units if u[0] >= NAMED_BOOST]
+        other_units = [u for u in units if u[0] < NAMED_BOOST]
         used = 0
-        for _, _, rows in sorted(units, key=lambda u: (-u[0], u[1])):
+        if named_units:
+            named_cost = sum(r["token_estimate"] or 0 for _, _, rows in named_units for r in rows)
+            if named_cost <= budget:
+                for _, _, rows in named_units:
+                    chosen.append(rows)
+                used = named_cost
+            else:
+                # Chia đều ngân sách cho các mục được gọi tên (water-filling: mục ngắn lấy trọn, phần dư chia cho mục dài).
+                ordered = sorted(
+                    ((sum(r["token_estimate"] or 0 for r in rows), rows) for _, _, rows in named_units),
+                    key=lambda item: item[0],
+                )
+                remaining = budget
+                left = len(ordered)
+                for cost, rows in ordered:
+                    share = remaining // left
+                    if cost <= share:
+                        chosen.append(rows)
+                        remaining -= cost
+                    else:
+                        part: list[sqlite3.Row] = []
+                        taken = 0
+                        for r in rows:
+                            tok = r["token_estimate"] or 0
+                            if part and taken + tok > share:
+                                break
+                            if not part and tok > share:
+                                break
+                            part.append(r)
+                            taken += tok
+                        if part:
+                            chosen.append(part)
+                            remaining -= taken
+                    left -= 1
+                used = budget - remaining
+        for _, _, rows in sorted(other_units, key=lambda u: (-u[0], u[1])):
             cost = sum(r["token_estimate"] or 0 for r in rows)
             if used + cost <= budget:
                 chosen.append(rows)

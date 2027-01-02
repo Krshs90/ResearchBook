@@ -312,32 +312,124 @@ def _batches(lengths: Sequence[int]) -> list[list[int]]:
     return [order[i:i + BATCH] for i in range(0, len(order), BATCH)]
 
 
+def _encode_untruncated(tok: Any, max_tokens: int, items: Sequence[Any]) -> list[Any]:
+    with _run_lock:
+        tok.no_truncation()
+        try:
+            return tok.encode_batch(list(items))
+        finally:
+            tok.enable_truncation(max_length=max_tokens)
+
+
+def _encode_raw_ids(tok: Any, max_tokens: int, text: str) -> list[int]:
+    with _run_lock:
+        tok.no_truncation()
+        try:
+            return list(tok.encode(text, add_special_tokens=False).ids)
+        finally:
+            tok.enable_truncation(max_length=max_tokens)
+
+
+def _token_windows(ids: Sequence[int], budget: int) -> list[Sequence[int]]:
+    budget = max(1, budget)
+    if len(ids) <= budget:
+        return [ids]
+    overlap = min(64, budget // 4)
+    step = max(1, budget - overlap)
+    windows: list[Sequence[int]] = []
+    pos = 0
+    while pos < len(ids):
+        windows.append(ids[pos:pos + budget])
+        if pos + budget >= len(ids):
+            break
+        pos += step
+    return windows
+
+
 def embed_texts(m: OnnxModel, texts: Sequence[str]) -> tuple[list[list[float]], int]:
     import numpy as np  # noqa: PLC0415
 
+    if not texts:
+        return [], 0
     _, tok, _ = _load(m)
-    encodings = tok.encode_batch(list(texts))
-    tokens = sum(len(e.ids) for e in encodings)
-    out: list[list[float] | None] = [None] * len(texts)
-    for group in _batches([len(e.ids) for e in encodings]):
-        hidden = _run(m, [encodings[i] for i in group])
+    raw = _encode_untruncated(tok, m.max_tokens, texts)
+    work_enc: list[Any] = []
+    owner: list[int] = []
+    budget = max(16, m.max_tokens - 2)
+    for i, (text, enc) in enumerate(zip(texts, raw)):
+        if len(enc.ids) <= m.max_tokens:
+            work_enc.append(enc)
+            owner.append(i)
+            continue
+        t_ids = _encode_raw_ids(tok, m.max_tokens, text)
+        spans = _token_windows(t_ids, budget)
+        if not spans:
+            work_enc.append(tok.encode(text))
+            owner.append(i)
+            continue
+        chunks = [tok.decode(list(span), skip_special_tokens=True) for span in spans]
+        for wenc in tok.encode_batch(chunks):
+            work_enc.append(wenc)
+            owner.append(i)
+    tokens = sum(len(e.ids) for e in work_enc)
+    acc: list[list[Any]] = [[] for _ in texts]
+    for group in _batches([len(e.ids) for e in work_enc]):
+        hidden = _run(m, [work_enc[i] for i in group])
         vecs = hidden[:, 0, :] if hidden.ndim == 3 else hidden
         norms = np.linalg.norm(vecs, axis=1, keepdims=True)
         vecs = vecs / np.maximum(norms, 1e-12)
-        for row, i in enumerate(group):
-            out[i] = vecs[row].astype(float).tolist()
-    return [v for v in out if v is not None], tokens
+        for row, wi in enumerate(group):
+            acc[owner[wi]].append(vecs[row])
+    out: list[list[float]] = []
+    for parts in acc:
+        if len(parts) == 1:
+            out.append(parts[0].astype(float).tolist())
+        else:
+            mean = np.mean(np.stack(parts, axis=0), axis=0)
+            norm = float(np.linalg.norm(mean))
+            if norm > 1e-12:
+                mean = mean / norm
+            out.append(mean.astype(float).tolist())
+    return out, tokens
 
 
 def rerank_scores(m: OnnxModel, query: str, docs: Sequence[str]) -> tuple[list[float], int]:
+    if not docs:
+        return [], 0
     _, tok, _ = _load(m)
-    encodings = tok.encode_batch([(query, d) for d in docs])
-    tokens = sum(len(e.ids) for e in encodings)
+    raw = _encode_untruncated(tok, m.max_tokens, [(query, d) for d in docs])
+    work_enc: list[Any] = []
+    owner: list[int] = []
+    q_budget: int | None = None
+    for i, (doc, enc) in enumerate(zip(docs, raw)):
+        if len(enc.ids) <= m.max_tokens:
+            work_enc.append(enc)
+            owner.append(i)
+            continue
+        if q_budget is None:
+            q_len = len(tok.encode(query, add_special_tokens=True).ids)
+            q_budget = max(16, m.max_tokens - q_len - 2)
+        d_ids = _encode_raw_ids(tok, m.max_tokens, doc)
+        spans = _token_windows(d_ids, q_budget)
+        if not spans:
+            work_enc.append(tok.encode(query, doc))
+            owner.append(i)
+            continue
+        pairs = [(query, tok.decode(list(span), skip_special_tokens=True)) for span in spans]
+        for wenc in tok.encode_batch(pairs):
+            work_enc.append(wenc)
+            owner.append(i)
+    tokens = sum(len(e.ids) for e in work_enc)
     scores = [0.0] * len(docs)
-    for group in _batches([len(e.ids) for e in encodings]):
-        logits = _run(m, [encodings[i] for i in group]).reshape(len(group), -1)[:, 0]
-        for row, i in enumerate(group):
-            scores[i] = 1.0 / (1.0 + math.exp(-float(logits[row])))
+    seen = [False] * len(docs)
+    for group in _batches([len(e.ids) for e in work_enc]):
+        logits = _run(m, [work_enc[i] for i in group]).reshape(len(group), -1)[:, 0]
+        for row, wi in enumerate(group):
+            prob = 1.0 / (1.0 + math.exp(-float(logits[row])))
+            di = owner[wi]
+            if not seen[di] or prob > scores[di]:
+                scores[di] = prob
+                seen[di] = True
     return scores, tokens
 
 
@@ -350,6 +442,7 @@ class OnnxEmbedder:
     contextual: bool = False
     batch: int = BATCH * 2
     base_url: str = field(default="", repr=False)
+    tag: str | None = None
 
     @property
     def model(self) -> str:
@@ -361,7 +454,8 @@ class OnnxEmbedder:
 
     @property
     def key(self) -> str:
-        return f"{ONNX}:{self.spec_model.id}:{self.spec_model.dim}"
+        base = f"{ONNX}:{self.spec_model.id}:{self.spec_model.dim}"
+        return f"{base}:{self.tag}" if self.tag else base
 
     @property
     def who(self) -> str:

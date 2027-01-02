@@ -142,9 +142,18 @@ def _prune() -> None:
 def _version_mark() -> Path:
     return settings.data_dir / VERSION_MARK
 
+_last_update_backup_error: str | None = None
+
+
+def last_update_backup_error() -> str | None:
+    return _last_update_backup_error
+
+
 def before_update() -> Path | None:
     """Gọi lúc khởi động, TRƯỚC migrate(). Phiên bản đổi so với lần chạy trước (và đã có dữ liệu): chụp
     database vào data/backups. Bản sao cho đúng bản đích đã có (lần trước cập nhật dở) thì không chụp lại."""
+    global _last_update_backup_error
+    _last_update_backup_error = None
     db = settings.db_path
     try:
         previous = _version_mark().read_text(encoding="utf-8").strip() or None
@@ -168,7 +177,8 @@ def before_update() -> Path | None:
                 f"Ban sao luu tu dong truoc khi cap nhat ResearchBook {previous or '(ban cu)'} -> {__version__}.\n"
                 "Chi gom database (file da tai len khong bi cap nhat dong toi).\n" + RESTORE_NOTE))
         part.replace(out)
-    except Exception:  # noqa: BLE001 - sao lưu hỏng không được chặn khởi động; vẫn ghi log
+    except Exception as exc:  # noqa: BLE001 - sao lưu hỏng không được chặn khởi động; vẫn ghi log và thử lại lần sau
+        _last_update_backup_error = str(exc) or type(exc).__name__
         log.exception("Không sao lưu được trước khi cập nhật")
         for f in (out.with_suffix(".part"), out):
             f.unlink(missing_ok=True)
@@ -179,7 +189,14 @@ def before_update() -> Path | None:
     return out
 
 def mark_version() -> None:
-    """Gọi SAU migrate() thành công: dữ liệu này đã chạy với phiên bản hiện tại."""
+    """Gọi SAU migrate() thành công: dữ liệu này đã chạy với phiên bản hiện tại.
+    Nếu lần sao lưu tự động trước cập nhật bị lỗi, giữ nguyên dấu phiên bản cũ để lần khởi động sau thử lại."""
+    if _last_update_backup_error is not None:
+        logging.getLogger("researchbook").warning(
+            "Chưa ghi dấu phiên bản mới vì sao lưu trước cập nhật bị lỗi (%s); sẽ thử lại lần khởi động sau.",
+            _last_update_backup_error,
+        )  # i18n-ignore (log)
+        return
     try:
         _version_mark().write_text(__version__, encoding="utf-8")
     except OSError:

@@ -27,7 +27,7 @@ MAX_CHARS = 200
 _BULLET = re.compile(r"^\s*(?:[-*•–]|\d{1,2}[.)、．])\s*")
 # Câu tiếng Trung ngắn hơn nhiều tính theo ký tự ("为什么？" = 4 ký tự): ngưỡng "quá ngắn" thấp hơn.
 _HAN = re.compile(r"[\u3400-\u9fff]")
-_CITE = re.compile(r"\s*\[\d{1,3}(?:\s*[,;–-]\s*\d{1,3})*\]")
+_CITE = re.compile(r"\s*\[\d{1,5}(?:\s*[,;–-]\s*\d{1,5})*\]")
 
 
 class FollowupSplitter:

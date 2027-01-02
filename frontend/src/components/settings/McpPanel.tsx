@@ -510,7 +510,13 @@ function Commands({ app, os, name }: { app: McpApp; os: McpOs; name: string }) {
         </summary>
         <div className="border-t border-line px-4 pb-4 pt-3">
           <p className="text-[13px] leading-relaxed text-fg-2">
-            {manual.file ? (
+            {app.id === "claude-desktop" && os === "win" ? (
+              <>
+                {tr("Mở {menu} trong Claude Desktop, dán đoạn dưới đây rồi mở lại ứng dụng.", { menu: code(manual.file ?? "Settings → Developer → Edit Config") })}{" "}
+                {manual.key &&
+                  tr("Tệp đã có {key} thì chỉ thêm phần {name} vào trong đó.", { key: code(manual.key), name: code("researchbook") })}
+              </>
+            ) : manual.file ? (
               <>
                 {tr("Mở tệp {file}, dán đoạn dưới đây rồi mở lại ứng dụng.", { file: code(manual.file) })}{" "}
                 {manual.key &&

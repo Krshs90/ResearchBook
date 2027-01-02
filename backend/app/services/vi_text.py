@@ -400,6 +400,28 @@ def stopwords(lang: str | None) -> frozenset[str]:
     return _STOP_BY_LANG.get(lang or "", STOPWORDS)
 
 
+_KEEP_SPANISH_CHAT = frozenset("tb tmb xq pq porfa".split())
+_VI_UNACCENTED_KEEP = frozenset("bao anh trong khi tu ten nguoi".split())
+# Từ ghép có một âm tiết trùng hư từ ("từ trường", "tế bào", "ánh sáng"): giữ cả hai âm tiết.
+_VI_KEEP_PAIRS = frozenset({("từ", "trường"), ("tu", "truong"), ("tế", "bào"), ("te", "bao"),
+                            ("ánh", "sáng"), ("anh", "sang")})
+
+
+def _is_meaningful_cap(orig_tokens: list[str], idx: int, all_caps_query: bool, lang: str | None) -> bool:
+    if all_caps_query or idx >= len(orig_tokens):
+        return False
+    tok = orig_tokens[idx]
+    if not tok:
+        return False
+    # Acronyms / all-caps tokens (AI, US, TB, WHO, CAD, vitamin A)
+    if tok.isupper() and tok.isalpha() and len(tok) <= 6:
+        return True
+    # Capitalized proper nouns inside a sentence (Anh, May) — skip German where all nouns are capitalized.
+    if lang != "de" and idx > 0 and tok[0].isupper() and tok[1:].islower():
+        return True
+    return False
+
+
 def query_terms(text: str, lang: str | None = "auto") -> list[str]:
     """Các âm tiết / từ có nghĩa trong câu hỏi, giữ thứ tự, bỏ hư từ (nếu còn từ khác).
 
@@ -407,8 +429,22 @@ def query_terms(text: str, lang: str | None = "auto") -> list[str]:
     if lang == "auto":
         lang = query_lang(text)
     stop = stopwords(lang)
+    if lang != "es":
+        stop = stop - _KEEP_SPANISH_CHAT
+    # Câu tiếng Việt gõ không dấu: "bao" (bào), "anh" (ánh), "trong" (trồng)... trùng hư từ nên không bỏ.
+    marks = unicodedata.normalize("NFD", text or "")
+    if lang in (None, "vi") and not any(unicodedata.combining(ch) or ch in "đĐ" for ch in marks):
+        stop = stop - _VI_UNACCENTED_KEEP
+    raw_orig = re.findall(r"[A-Za-zÀ-ỹ0-9_']+", text or "")
+    letters = [ch for ch in (text or "") if ch.isalpha()]
+    all_caps = bool(letters) and all(ch.isupper() for ch in letters)
     words = [w for w in tokenize(text) if w.replace("_", "").replace("'", "")]
-    content = [w for w in words if w not in stop]
+    aligned = len(raw_orig) == len(words)
+    compound = {j for i in range(len(words) - 1) if (words[i], words[i + 1]) in _VI_KEEP_PAIRS for j in (i, i + 1)}
+    content = [
+        w for i, w in enumerate(words)
+        if w not in stop or i in compound or (aligned and _is_meaningful_cap(raw_orig, i, all_caps, lang))
+    ]
     return content or [w for w in words if "'" not in w] or words
 
 

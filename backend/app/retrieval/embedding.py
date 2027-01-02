@@ -665,8 +665,9 @@ def _embed_once(notebook_id: str, given: Embedder | LocalEmbedder | None, max_ch
                     blobs = [to_half(b) for b in blobs]
                 with conn:
                     conn.executemany(
-                        "INSERT OR REPLACE INTO chunk_vectors (chunk_id, model, vector, half) VALUES (?, ?, ?, ?)",
-                        [(r["id"], embedder.key, b, int(half)) for r, b in zip(rows, blobs)],
+                        "INSERT OR REPLACE INTO chunk_vectors (chunk_id, model, vector, half)"
+                        " SELECT c.id, ?, ?, ? FROM chunks c WHERE c.id = ? AND c.source_id = ? AND c.content = ?",
+                        [(embedder.key, b, int(half), r["id"], r["source_id"], r["content"]) for r, b in zip(rows, blobs)],
                     )
                 if not free:  # chạy trên máy: miễn phí, không ghi vào nhật ký chi phí
                     price = embedder.price_per_m
@@ -684,8 +685,12 @@ def _embed_once(notebook_id: str, given: Embedder | LocalEmbedder | None, max_ch
             _failures[notebook_id] = (time.monotonic(), exc.message, AUTH_COOLDOWN if exc.auth else FAIL_COOLDOWN)
     except (LocalEmbedError, OnnxError, httpx.HTTPError) as exc:
         log.warning("Nhúng vector chưa xong (%d đoạn đã nhúng): %s", done, exc)
-    except Exception:  # noqa: BLE001
+        with _lock:
+            _failures[notebook_id] = (time.monotonic(), str(exc) or exc.__class__.__name__, FAIL_COOLDOWN)
+    except Exception as exc:  # noqa: BLE001
         log.exception("Lỗi khi nhúng vector")
+        with _lock:
+            _failures[notebook_id] = (time.monotonic(), str(exc) or exc.__class__.__name__, FAIL_COOLDOWN)
     finally:
         conn.close()
     if done and embedder is not None:
@@ -813,6 +818,10 @@ class EmbeddingRetriever:
             [qv], self.last_tokens = self.embedder.embed([query], query=True)
         except (EmbeddingError, LocalEmbedError, OnnxError, httpx.HTTPError) as exc:
             log.warning("Không nhúng được câu hỏi, chỉ dùng từ khoá: %s", exc)
+            self.skipped = "model_error"
+            return []
+        except Exception as exc:  # noqa: BLE001 - lỗi ONNX Runtime / bộ nhớ -> quay về tìm theo từ khoá
+            log.warning("Lỗi khi nhúng câu hỏi, chỉ dùng từ khoá: %s", exc)
             self.skipped = "model_error"
             return []
         if not local:

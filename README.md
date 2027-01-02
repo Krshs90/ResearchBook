@@ -92,7 +92,7 @@ Click `[1]`, `[2]` in the answer to read the original passages. The interface is
 ### 💬 Answers you can verify
 
 - Numbered citations `[n]` for every point; hover to preview, click to open the passage in its source.
-- Ask by chapter, section or article (*"what does chapter 3 say?"*, *"Article 5"*) and the AI reads that whole part.
+- Ask by chapter, section or article (*"what does chapter 3 say?"*, *"Article 5"*) and the AI reads that whole part (including subsections in structured formats; PDFs do not carry a heading tree).
 - Answer style (default, study coach, or your own instructions) and length (short / medium / long / adaptive).
 - Answer language per notebook: follow the question, or always English / Vietnamese / French / Chinese / Spanish / German. Ask in one language about documents in another; the question is translated to find the right passages.
 - Several chats per notebook, follow-up suggestions, save any answer as a note, retry with a different model in one click.

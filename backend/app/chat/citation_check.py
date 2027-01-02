@@ -85,35 +85,35 @@ def _relocate(conn: sqlite3.Connection, c: dict) -> sqlite3.Row | None:
     ).fetchone()
 
 
-def refresh_citations(conn: sqlite3.Connection, citations: list[dict] | None) -> list[dict] | None:
-    """Trả về danh sách trích dẫn còn dùng được (đã cập nhật). None giữ nguyên là None."""
+def _quote_matches(content: str | None, quote: str | None) -> bool:
+    if not quote or not content:
+        return True
+    words = [_FMT_MARKS.sub("", w) for w in quote.rstrip("…").split()]
+    words = [w for w in words if w]
+    if len(words) < 4:
+        return " ".join(words) in re.sub(r"\s+", " ", _FMT_MARKS.sub("", content))
+    # Match a sliding 4-word phrase so boundary edits keep valid citations while reused IDs relocate.
+    for start in range(0, min(len(words) - 3, 5)):
+        pattern = _FMT_GAP.join(re.escape(w) for w in words[start:start + 4])
+        if re.search(pattern, content):
+            return True
+    return False
+
+
+def _apply_refresh(
+    conn: sqlite3.Connection,
+    citations: list[dict] | None,
+    chunks: dict[int, sqlite3.Row],
+    titles: dict[str, str],
+    labels: dict[str, list[str]],
+) -> list[dict] | None:
     if not citations:
         return citations
     valid = [c for c in citations if isinstance(c, dict) and "n" in c and "source_id" in c]
-    chunk_ids = [c["chunk_id"] for c in valid if isinstance(c.get("chunk_id"), int)]
-    chunks: dict[int, sqlite3.Row] = {}
-    if chunk_ids:
-        rows = conn.execute(
-            f"SELECT c.id, c.source_id, c.char_start, c.char_end, c.page, c.page_end, s.title"
-            f" FROM chunks c JOIN sources s ON s.id = c.source_id"
-            f" WHERE c.id IN ({','.join('?' for _ in chunk_ids)})",
-            chunk_ids,
-        ).fetchall()
-        chunks = {r["id"]: r for r in rows}
-    source_ids = list(dict.fromkeys(c["source_id"] for c in valid))
-    titles: dict[str, str] = {}
-    if source_ids:
-        rows = conn.execute(
-            f"SELECT id, title FROM sources WHERE id IN ({','.join('?' for _ in source_ids)})",
-            source_ids,
-        ).fetchall()
-        titles = {r["id"]: r["title"] for r in rows}
-    labels = load_page_labels(conn, (c["source_id"] for c in valid))
-
     out: list[dict] = []
     for c in valid:
         row = chunks.get(c.get("chunk_id"))
-        if row is None or row["source_id"] != c["source_id"]:
+        if row is None or row["source_id"] != c["source_id"] or not _quote_matches(row["content"], c.get("quote")):
             if c["source_id"] not in titles:
                 continue  # nguồn đã bị xoá
             row = _relocate(conn, c)
@@ -133,4 +133,44 @@ def refresh_citations(conn: sqlite3.Connection, citations: list[dict] | None) ->
     return out
 
 
-__all__ = ["label_for", "load_page_labels", "page_range_label", "refresh_citations"]
+def refresh_citations_batch(
+    conn: sqlite3.Connection, items: list[list[dict] | None]
+) -> list[list[dict] | None]:
+    """Làm mới trích dẫn cho nhiều ghi chú bằng một đợt truy vấn chung (tránh N+1 khi mở danh sách Studio)."""
+    valid_all = [
+        c for cites in items if cites for c in cites if isinstance(c, dict) and "n" in c and "source_id" in c
+    ]
+    if not valid_all:
+        return list(items)
+    chunk_ids = list(dict.fromkeys(c["chunk_id"] for c in valid_all if isinstance(c.get("chunk_id"), int)))
+    chunks: dict[int, sqlite3.Row] = {}
+    for i in range(0, len(chunk_ids), 500):
+        part = chunk_ids[i:i + 500]
+        rows = conn.execute(
+            f"SELECT c.id, c.source_id, c.char_start, c.char_end, c.page, c.page_end, c.content, s.title"
+            f" FROM chunks c JOIN sources s ON s.id = c.source_id"
+            f" WHERE c.id IN ({','.join('?' for _ in part)})",
+            part,
+        ).fetchall()
+        chunks.update({r["id"]: r for r in rows})
+    source_ids = list(dict.fromkeys(c["source_id"] for c in valid_all))
+    titles: dict[str, str] = {}
+    for i in range(0, len(source_ids), 500):
+        part = source_ids[i:i + 500]
+        rows = conn.execute(
+            f"SELECT id, title FROM sources WHERE id IN ({','.join('?' for _ in part)})",
+            part,
+        ).fetchall()
+        titles.update({r["id"]: r["title"] for r in rows})
+    labels = load_page_labels(conn, source_ids)
+    return [_apply_refresh(conn, cites, chunks, titles, labels) for cites in items]
+
+
+def refresh_citations(conn: sqlite3.Connection, citations: list[dict] | None) -> list[dict] | None:
+    """Trả về danh sách trích dẫn còn dùng được (đã cập nhật). None giữ nguyên là None."""
+    if not citations:
+        return citations
+    return refresh_citations_batch(conn, [citations])[0]
+
+
+__all__ = ["label_for", "load_page_labels", "page_range_label", "refresh_citations", "refresh_citations_batch"]

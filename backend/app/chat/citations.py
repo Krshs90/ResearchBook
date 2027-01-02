@@ -13,8 +13,8 @@ from .citation_check import page_range_label
 from .prompts import SourceRef
 
 # [1], [2][3], [1, 2], [1-3], [1–3]. Không bắt [link](url) của Markdown hay [^1].
-_CITE = re.compile(r"\[(\s*\d{1,3}(?:\s*(?:[,;]|[-–])\s*\d{1,3})*\s*)\](?!\()")
-_PART = re.compile(r"(\d{1,3})\s*[-–]\s*(\d{1,3})|(\d{1,3})")
+_CITE = re.compile(r"\[(\s*\d{1,5}(?:\s*(?:[,;]|[-–])\s*\d{1,5})*\s*)\](?!\()")
+_PART = re.compile(r"(\d{1,5})\s*[-–]\s*(\d{1,5})|(\d{1,5})")
 # Ngay trước dấu ngoặc là ký hiệu / từ chỉ khoảng giá trị -> là ký hiệu toán ("x ∈ [0, 1]", "miền [18, 60]"), không
 # phải trích dẫn. Giao diện dùng cùng quy tắc (frontend MessageView.tsx, MindMap.tsx).
 _MATH_BEFORE = re.compile(r"(?:[∈=≤≥<>]|\b(?:khoảng|đoạn|miền|interval|range))\s*$", re.IGNORECASE)  # i18n-ignore
@@ -80,7 +80,7 @@ def _citations(text: str, known: set[int]) -> Iterator[list[int]]:
             nums = _numbers(m.group(1))
             if nums is None:
                 continue
-            group = len(re.findall(r"\d{1,3}", m.group(1))) > 1
+            group = len(re.findall(r"\d{1,5}", m.group(1))) > 1
             if group and not all(n in known for n in nums):
                 continue
             yield nums

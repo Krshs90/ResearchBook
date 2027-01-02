@@ -182,12 +182,21 @@ def from_vector_key(vkey: str, env: Mapping[str, str] | None = None,
     emb = make(f"{provider}:{model}", env, off)
     if emb is None or emb.key == vkey:
         return emb
+    if isinstance(emb, OnnxEmbedder):
+        if dim != emb.dim:
+            return None
+        return replace(emb, tag=tag)
     return replace(emb, dim=dim, tag=tag)  # type: ignore[type-var]
+
+
+def is_local(emb: AnyEmbedder) -> bool:
+    """Bộ chạy trên máy (không gửi câu hỏi ra API ngoài)."""
+    return isinstance(emb, (LocalEmbedder, OnnxEmbedder))
 
 
 def queryable(emb: AnyEmbedder) -> bool:
     """Nhúng được câu hỏi ngay lúc này (bộ chạy trên máy phải tải model xong)."""
-    return emb.ready() if isinstance(emb, (LocalEmbedder, OnnxEmbedder)) else True
+    return emb.ready() if is_local(emb) else True
 
 
 @dataclass
@@ -250,15 +259,17 @@ def coverage(conn: sqlite3.Connection, notebook_id: str,
 
 
 def for_notebook(conn: sqlite3.Connection, notebook_id: str,
-                 env: Mapping[str, str] | None = None, *, source_ids: Sequence[str] | None = None) -> NotebookEmbedding:
-    """Bộ đang chọn + bộ dùng để tìm lúc này + phần đã đọc của từng bộ."""
+                 env: Mapping[str, str] | None = None, *, source_ids: Sequence[str] | None = None,
+                 local_only: bool = False) -> NotebookEmbedding:
+    """Bộ đang chọn + bộ dùng để tìm lúc này + phần đã đọc của từng bộ.
+    local_only=True: chỉ chọn bộ chạy trên máy (không chọn API dù API đã đọc nhiều hơn)."""
     off = _disabled()
     nb = reader_for(conn, notebook_id, env, off)
     if settings.embedding_provider == "off":
         return nb
     nb.total, nb.tokens, nb.covered = coverage(conn, notebook_id, source_ids)
     best = -1
-    if nb.reader is not None and queryable(nb.reader):
+    if nb.reader is not None and queryable(nb.reader) and (not local_only or is_local(nb.reader)):
         nb.searcher, best = nb.reader, nb.embedded(nb.reader)
     if best < nb.total:
         # Bộ đang chọn chưa đọc xong: tạm tìm bằng bộ khác đã đọc được nhiều đoạn hơn (bằng nhau thì
@@ -267,7 +278,7 @@ def for_notebook(conn: sqlite3.Connection, notebook_id: str,
             if n <= best:
                 break
             emb = from_vector_key(vkey, env, off)
-            if emb is not None and queryable(emb):
+            if emb is not None and queryable(emb) and (not local_only or is_local(emb)):
                 nb.searcher = emb
                 break
     return nb

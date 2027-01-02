@@ -48,7 +48,7 @@ def remote_search(monkeypatch):
     _CountingSemantic.calls = 0
     _CountingRanker.calls = 0
 
-    def retrievers(conn=None, notebook_id=None):
+    def retrievers(conn=None, notebook_id=None, **_kw):
         return [LexicalRetriever(), _CountingSemantic(_remote_embedder())]
 
     monkeypatch.setattr(registry_mod, "default_retrievers", retrievers)
