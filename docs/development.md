@@ -8,7 +8,7 @@ xử lý sự cố chi tiết, giới hạn đã biết, cấu trúc mã, phát 
 
 ## 1. Cài đặt trên Windows (từng bước)
 
-> Phần này là cách chạy **từ thư mục mã nguồn** bằng `start.bat` (dành cho người phát triển, hoặc máy không dùng npm). Người dùng thường chỉ cần [Cài nhanh](#cài-nhanh) ở trên; riêng Bước 3 và Bước 5 (lấy và nhập API key) áp dụng cho cả hai cách.
+> Phần này là cách chạy **từ thư mục mã nguồn** bằng `start.bat` (dành cho người phát triển, hoặc máy không dùng npm). Người dùng thường chỉ cần xem phần Cài nhanh trong [README](../README.md); riêng Bước 3 và Bước 5 (lấy và nhập API key) áp dụng cho cả hai cách.
 
 ### Bước 1. Cài Python 3.10 trở lên
 
@@ -379,6 +379,7 @@ Giá ghi sẵn lấy từ trang giá của các hãng **tháng 11/2026**. Hãng 
 | `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | `auto`, trống | Bộ đọc hiểu mặc định cho sổ tay chưa tự chọn: `auto` (chạy trên máy, không được thì dùng API) / `local` / `gemini` / `openai`; `off` tắt hẳn tìm theo ý nghĩa |
 | `OCR`, `OCR_MAX_PAGES` | `auto`, 100 | Đọc chữ PDF scan / ảnh bằng AI; `off` để tắt |
 | `MAX_IMAGE_MB` | 10 | Dung lượng tối đa mỗi ảnh |
+| `MAX_MEDIA_MB` | 300 | Dung lượng tối đa mỗi tệp âm thanh / video |
 | `HOST`, `PORT` | `127.0.0.1`, `8000` | Địa chỉ server. Giữ `127.0.0.1` nếu chỉ dùng trên máy này |
 | `DATA_DIR` | `data` ở gốc dự án | Nơi lưu `researchbook.db`, `uploads\`, `backups\` |
 | `MAX_UPLOAD_MB` | 50 | Dung lượng tối đa mỗi file |
@@ -397,7 +398,7 @@ Biến môi trường của Windows (nếu có) được ưu tiên hơn giá tr�
 
 ### `backend\models.json`
 
-Danh mục model của từng hãng (đã rà soát theo tài liệu chính thức ngày 17–18/11/2026): **tối đa 10 model mỗi hãng**, xếp theo mức nên dùng; model đầu tiên được tick sẵn khi chưa chọn gì. Tick các model hiện trong notebook và thêm model ngoài danh sách (**model tuỳ chỉnh**, tối đa 10 mỗi hãng) ở Cài đặt → AI & API key: tên model được kiểm tra với hãng trước khi lưu nên gõ sai sẽ bị báo ngay. App tự đọc lại file khi thay đổi. Mỗi model (phần sau `//` chỉ là chú thích ở đây, không ghi vào file thật vì JSON không cho phép chú thích):
+Danh mục model của từng hãng (đã rà soát theo tài liệu chính thức ngày 17–18/11/2026): **tối đa 20 model mỗi hãng**, xếp theo mức nên dùng; model đầu tiên được tick sẵn khi chưa chọn gì. Tick các model hiện trong notebook và thêm model ngoài danh sách (**model tuỳ chỉnh**, tối đa 10 mỗi hãng) ở Cài đặt → AI & API key: tên model được kiểm tra với hãng trước khi lưu nên gõ sai sẽ bị báo ngay. App tự đọc lại file khi thay đổi. Mỗi model (phần sau `//` chỉ là chú thích ở đây, không ghi vào file thật vì JSON không cho phép chú thích):
 
 ```jsonc
 {
@@ -515,14 +516,14 @@ Nhật ký lỗi hiện trong cửa sổ `start.bat`. Khi báo lỗi, hãy chụ
 
 - OCR do AI làm nên có thể đọc sai chữ viết tay, bản scan mờ/nghiêng; nên đối chiếu chỗ quan trọng với bản gốc. PDF scan chỉ gửi được cho Gemini, Claude, GPT; DeepSeek/Groq chỉ đọc được ảnh.
 - Tìm theo ý nghĩa mặc định chạy trên máy (miễn phí, không cần key). Lần đầu một sổ tay dùng một bộ đọc hiểu mới thì toàn bộ đoạn được mã hoá ở nền (bộ qua API tốn thêm một ít phí); đổi về bộ đã đọc trước đó thì không tốn gì. Khi cập nhật lên bản đổi cách mã hoá trên máy (như bản chia khúc 256 token), các đoạn được mã hoá lại ở nền.
-- Không hỗ trợ `.doc`, `.ppt`, `.xls` cũ, `.rtf`, ảnh `.heic`, audio/video, EPUB có DRM, tệp OpenDocument đặt mật khẩu.
+- Không hỗ trợ `.doc`, `.ppt`, `.xls` cũ, `.rtf`, ảnh `.heic`, EPUB có DRM, tệp OpenDocument đặt mật khẩu. (Audio/video và nguồn YouTube được hỗ trợ; giới hạn tệp media đặt qua `MAX_MEDIA_MB`.)
   PowerPoint/Excel/OpenDocument chỉ đọc chữ, không đọc ảnh/biểu đồ/công thức.
 - Trang web cần JavaScript để hiện nội dung, trang cần đăng nhập, hoặc trang chặn bot sẽ không lấy được.
 - Câu trả lời không có trích dẫn hoặc trích dẫn chưa sát vẫn có thể xảy ra (do AI); app chỉ bảo đảm chip `[n]` trỏ đúng đoạn đã gửi.
 - Khôi phục bản sao lưu toàn bộ phải làm bằng tay (giải nén vào `data`), không làm trong app để tránh ghi đè dữ liệu đang mở.
 - Chưa có đăng nhập/nhiều người dùng; không đồng bộ giữa các máy.
-- Không đổi được độ rộng các cột; chưa có tìm kiếm trong ghi chú, chưa kéo thả để đổi thứ tự nguồn; xoá là xoá hẳn, không có thùng rác.
-- Gói JavaScript của giao diện khoảng 575 KB (chưa nén); mở lần đầu trên máy yếu có thể mất 1–2 giây.
+- Chưa kéo thả để đổi thứ tự nguồn; xoá là xoá hẳn, không có thùng rác. (Đã hỗ trợ kéo đổi độ rộng cột và tìm kiếm trong ghi chú.)
+- Gói JavaScript của giao diện khoảng 722 KB (chưa nén); mở lần đầu trên máy yếu có thể mất 1–2 giây.
 
 **Đã sửa trong các đợt rà soát**: cho phép trang web khác gửi request ghi dữ liệu vào app; chấp nhận Host lạ (DNS rebinding); thiếu header bảo mật; launcher hiện sai cổng khi đặt `PORT` bằng biến môi trường; trang `/docs` bị CSP chặn.
 
@@ -559,7 +560,7 @@ backend/
   app/
     main.py             FastAPI, xử lý lỗi tiếng Việt, phục vụ frontend/dist
     security.py         Host allowlist, chống CSRF, giới hạn body, header bảo mật
-    config.py, db.py    cấu hình, SQLite + migration (migrations/*.sql)
+    config.py, db.py    cấu hình, SQLite + migration (migrations/001..034*.sql)
     routers/            notebooks, sources, folders (thư mục nguồn), retrieval, chat, notes, studio, backup
     ingest/             pdf, word, office (pptx/xlsx), odf (odt/ods/odp), epub, markup (html), text, url (chặn SSRF),
                         ocr (AI đọc chữ)
