@@ -84,7 +84,7 @@ def global_search(db: sqlite3.Connection, query: str, per_notebook: int) -> Glob
         searched += 1
         try:
             result = retrieve(db, nb["id"], query, mode="search", top_k=per_notebook,  # type: ignore[arg-type]
-                              local_only=True)
+                              fallback_leading=False, local_only=True)
         except Exception:  # noqa: BLE001 - một notebook lỗi không làm hỏng kết quả của các notebook khác
             log.exception("Lỗi tìm kiếm trong notebook %s", nb["id"])
             continue

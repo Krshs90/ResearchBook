@@ -224,8 +224,9 @@ def _search(
     neighbors: int = 0,
     hits: list[Hit] | None = None,
     exclude: frozenset[int] | set[int] = frozenset(),
+    fallback_leading: bool = True,
 ) -> tuple[list[RetrievedChunk], bool]:
-    """Trả về (các đoạn, có_khớp). Không khớp gì -> dùng phần đầu của các nguồn.
+    """Trả về (các đoạn, có_khớp). Không khớp gì -> dùng phần đầu của các nguồn (nếu fallback_leading=True).
 
     hits: kết quả đã tìm & trộn sẵn (_fused_hits); exclude: đoạn đã có trong ngữ cảnh (đọc trọn chương)."""
     if hits is None:
@@ -234,7 +235,7 @@ def _search(
         hits = [h for h in hits if h.chunk_id not in exclude]
 
     if not hits:
-        return _leading_chunks(conn, scope, top_k, max_tokens), False
+        return (_leading_chunks(conn, scope, top_k, max_tokens) if fallback_leading else []), False
 
     rows = _load_chunks(conn, [h.chunk_id for h in hits])
     chosen: list[RetrievedChunk] = []
@@ -505,6 +506,7 @@ def retrieve(
     reranker: rerank_mod.Reranker | bool | None = None,
     extra_queries: Sequence[str] = (),
     local_only: bool = False,
+    fallback_leading: bool = True,
 ) -> RetrievalResult:
     """Chọn các đoạn nguồn để gửi cho AI.
 
@@ -634,7 +636,8 @@ def retrieve(
             return result("search", merged, f"{reason_prefix}{text}{ranked_note()}")
 
     hits = rerank(_fused_hits(conn, query, scope, top_k * 3, retrievers, extra, outcome)) if query else None
-    chunks, matched = _search(conn, query, scope, top_k, max_tokens, retrievers, neighbors, hits=hits)
+    chunks, matched = _search(conn, query, scope, top_k, max_tokens, retrievers, neighbors, hits=hits,
+                              fallback_leading=fallback_leading)
     if matched:
         reason = reason_prefix + tr("Lấy {n} đoạn liên quan nhất.", n=len(chunks)) + ranked_note()
     else:
