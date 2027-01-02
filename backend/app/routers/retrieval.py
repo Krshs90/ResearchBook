@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from dataclasses import asdict, dataclass
 
@@ -15,6 +16,7 @@ from ..retrieval.base import RetrievedChunk
 from ..schemas import (EmbeddingChoice, EmbeddingOption, GlobalSearchHit, GlobalSearchRequest, GlobalSearchResponse,
                        IndexStatus, RetrieveRequest, RetrieveResponse)
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["retrieval"])
 
 
@@ -80,8 +82,12 @@ def global_search(db: sqlite3.Connection, query: str, per_notebook: int) -> Glob
         if not sources:
             continue
         searched += 1
-        result = retrieve(db, nb["id"], query, mode="search", top_k=per_notebook,  # type: ignore[arg-type]
-                          local_only=True)
+        try:
+            result = retrieve(db, nb["id"], query, mode="search", top_k=per_notebook,  # type: ignore[arg-type]
+                              local_only=True)
+        except Exception:  # noqa: BLE001 - một notebook lỗi không làm hỏng kết quả của các notebook khác
+            log.exception("Lỗi tìm kiếm trong notebook %s", nb["id"])
+            continue
         retrievers.update(result.retrievers)
         labels = load_page_labels(db, {c.source_id for c in result.chunks})
         for rank, c in enumerate(result.chunks[:per_notebook]):
