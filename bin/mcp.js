@@ -1841,6 +1841,70 @@ function makeCtx(id, params, signal) {
   };
 }
 
+function validateValue(schema, value, label) {
+  if (!schema || typeof schema !== "object") return null;
+  if (schema.type === "string") {
+    if (typeof value !== "string") return `${label} phải là chuỗi.`;
+    if (schema.minLength !== undefined && value.length < schema.minLength)
+      return `${label} phải dài ít nhất ${schema.minLength} ký tự.`;
+    if (schema.maxLength !== undefined && value.length > schema.maxLength)
+      return `${label} không được dài quá ${schema.maxLength} ký tự.`;
+  } else if (schema.type === "boolean") {
+    if (typeof value !== "boolean") return `${label} phải là boolean (true/false).`;
+  } else if (schema.type === "integer") {
+    if (typeof value !== "number" || !Number.isInteger(value)) return `${label} phải là số nguyên.`;
+    if (schema.minimum !== undefined && value < schema.minimum) return `${label} phải >= ${schema.minimum}.`;
+    if (schema.maximum !== undefined && value > schema.maximum) return `${label} phải <= ${schema.maximum}.`;
+  } else if (schema.type === "number") {
+    if (typeof value !== "number" || !Number.isFinite(value)) return `${label} phải là số.`;
+    if (schema.minimum !== undefined && value < schema.minimum) return `${label} phải >= ${schema.minimum}.`;
+    if (schema.maximum !== undefined && value > schema.maximum) return `${label} phải <= ${schema.maximum}.`;
+  } else if (schema.type === "array") {
+    if (!Array.isArray(value)) return `${label} phải là mảng.`;
+    if (schema.minItems !== undefined && value.length < schema.minItems)
+      return `${label} phải có ít nhất ${schema.minItems} phần tử.`;
+    if (schema.maxItems !== undefined && value.length > schema.maxItems)
+      return `${label} không được quá ${schema.maxItems} phần tử.`;
+    if (schema.items) {
+      for (let i = 0; i < value.length; i++) {
+        const err = validateValue(schema.items, value[i], `${label}[${i}]`);
+        if (err) return err;
+      }
+    }
+  } else if (schema.type === "object") {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return `${label} phải là object.`;
+    const props = schema.properties || {};
+    if (Array.isArray(schema.required)) {
+      for (const req of schema.required) {
+        if (!Object.prototype.hasOwnProperty.call(value, req) || value[req] === undefined) {
+          return `Thiếu tham số bắt buộc "${label ? `${label}.` : ""}${req}".`;
+        }
+      }
+    }
+    if (schema.additionalProperties === false) {
+      for (const key of Object.keys(value)) {
+        if (!Object.prototype.hasOwnProperty.call(props, key)) {
+          return `Tham số không hợp lệ "${label ? `${label}.` : ""}${key}".`;
+        }
+      }
+    }
+    for (const [key, propSchema] of Object.entries(props)) {
+      if (Object.prototype.hasOwnProperty.call(value, key) && value[key] !== undefined) {
+        const err = validateValue(propSchema, value[key], label ? `${label}.${key}` : key);
+        if (err) return err;
+      }
+    }
+  }
+  if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {
+    return `${label} phải là một trong: ${schema.enum.join(", ")}.`;
+  }
+  return null;
+}
+
+function validateArgs(schema, args) {
+  return validateValue(schema, args, "");
+}
+
 async function callTool(params, ctx) {
   const tool = TOOLS.find((t) => t.name === (params && params.name));
   if (!tool || !enabled(tool)) {
@@ -1848,7 +1912,16 @@ async function callTool(params, ctx) {
   }
   try {
     if (tool.write) requireWrite(tool.name);
-    const { background, ...args } = (params && params.arguments) || {};
+    const rawArgs = params && params.arguments !== undefined ? params.arguments : {};
+    if (typeof rawArgs !== "object" || rawArgs === null || Array.isArray(rawArgs)) {
+      throw new UserError("arguments phải là object.", "INVALID_INPUT");
+    }
+    const { background, ...args } = rawArgs;
+    if (background !== undefined && typeof background !== "boolean") {
+      throw new UserError("background phải là boolean (true/false).", "INVALID_INPUT");
+    }
+    const schemaErr = validateArgs(tool.inputSchema, args);
+    if (schemaErr) throw new UserError(schemaErr, "INVALID_INPUT");
     let out;
     if (background && tool.background) {
       const task = startTask(tool, args);
