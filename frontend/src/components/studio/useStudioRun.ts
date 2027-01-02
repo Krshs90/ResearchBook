@@ -125,7 +125,7 @@ export function useStudioRun(notebookId: string) {
               break;
             }
             case "done":
-              patch({ status: "done", noteId: ev.note_id, quizDone: options.count ?? quizDone });
+              patch({ status: "done", noteId: ev.note_id, quizDone: quizDone > 0 ? quizDone : (options.count ?? 0) });
               void qc.invalidateQueries({ queryKey: keys.budget });
               void qc.invalidateQueries({ queryKey: ["usage"] });
               break;
