@@ -600,6 +600,11 @@ function AssistantMessage({
       {m.content && <AnswerMarkdown content={m.content} citations={m.citations} onCite={onCite} />}
       {m.citations && m.citations.length > 0 && <CitationList citations={m.citations} onCite={onCite} />}
       {m.content && <TranslatedQueryNote query={m.usage?.translated_query} />}
+      {m.status === "streaming" && !m.content && (
+        <div className="flex items-center gap-2 text-sm text-fg-3">
+          <Loader2 className="size-4 animate-spin text-accent-text" /> {t("Đang trả lời…")}
+        </div>
+      )}
       {m.status === "error" && (
         <ErrorBox message={errorText} alternatives={alternatives} canRetry onRetry={onRetry} />
       )}

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../../api/client";
 import { keys } from "../../api/hooks";
@@ -38,19 +38,49 @@ export interface LiveAnswer {
   error: { code: string; message: string; retry: boolean; alternatives: Alternative[] } | null;
 }
 
+type ChatEntry = {
+  live: LiveAnswer | null;
+  controller: AbortController | null;
+  requestId: number;
+  listeners: Set<(live: LiveAnswer | null) => void>;
+};
+
+const chatRuns = new Map<string, ChatEntry>();
+
+function getChatEntry(notebookId: string): ChatEntry {
+  let entry = chatRuns.get(notebookId);
+  if (!entry) {
+    entry = { live: null, controller: null, requestId: 0, listeners: new Set() };
+    chatRuns.set(notebookId, entry);
+  }
+  return entry;
+}
+
+function publishChat(entry: ChatEntry, next: LiveAnswer | null) {
+  entry.live = next;
+  for (const fn of entry.listeners) fn(next);
+}
+
 export function useChatStream(
   notebookId: string,
   onSession?: (sessionId: string) => void,
   onRejected?: (question: string, sessionId: string | null) => void,
 ) {
   const qc = useQueryClient();
-  const [live, setLive] = useState<LiveAnswer | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const requestRef = useRef(0);
+  const [live, setLive] = useState<LiveAnswer | null>(() => getChatEntry(notebookId).live);
   const onSessionRef = useRef(onSession);
   onSessionRef.current = onSession;
   const onRejectedRef = useRef(onRejected);
   onRejectedRef.current = onRejected;
+
+  useEffect(() => {
+    const entry = getChatEntry(notebookId);
+    setLive(entry.live);
+    entry.listeners.add(setLive);
+    return () => {
+      entry.listeners.delete(setLive);
+    };
+  }, [notebookId]);
 
   const refresh = useCallback(async () => {
     await qc.invalidateQueries({ queryKey: keys.messages(notebookId) });
@@ -59,17 +89,18 @@ export function useChatStream(
 
   const send = useCallback(
     async (body: ChatRequestBody & { question: string }) => {
-      abortRef.current?.abort();
+      const entry = getChatEntry(notebookId);
+      entry.controller?.abort();
       const controller = new AbortController();
-      abortRef.current = controller;
-      const reqId = ++requestRef.current;
-      const isCurrent = () => requestRef.current === reqId;
+      entry.controller = controller;
+      const reqId = ++entry.requestId;
+      const isCurrent = () => entry.requestId === reqId;
       const patch = (p: Partial<LiveAnswer>) => {
-        if (!isCurrent()) return;
-        setLive((cur) => (cur ? { ...cur, ...p } : cur));
+        if (!isCurrent() || !entry.live) return;
+        publishChat(entry, { ...entry.live, ...p });
       };
 
-      setLive({
+      publishChat(entry, {
         sessionId: body.session_id ?? null,
         question: body.question,
         userMessageId: body.retry_of ?? null,
@@ -165,7 +196,7 @@ export function useChatStream(
         const message = e instanceof ApiError ? e.message : t("Đã xảy ra lỗi.");
         patch({ status: "error", error: { code: "request", message, retry: false, alternatives: [] } });
       } finally {
-        if (abortRef.current === controller) abortRef.current = null;
+        if (entry.controller === controller) entry.controller = null;
         if (isCurrent() && rejected && !body.retry_of) {
           onRejectedRef.current?.(body.question, body.session_id ?? null);
         }
@@ -173,16 +204,17 @@ export function useChatStream(
         // Giữ khối lỗi (có nút thử lại) cho đến lượt gửi tiếp theo; còn lại thì bỏ bản tạm,
         // vì lịch sử từ server đã có tin nhắn đầy đủ. Chỉ đụng tới state khi vẫn là request hiện tại.
         if (isCurrent()) {
-          setLive((cur) => (cur && cur.status === "error" && !cur.messageId ? cur : null));
+          const cur = entry.live;
+          publishChat(entry, cur && cur.status === "error" && !cur.messageId ? cur : null);
         }
       }
     },
-    [notebookId, refresh],
+    [notebookId, qc, refresh],
   );
 
   const stop = useCallback(() => {
-    abortRef.current?.abort();
-  }, []);
+    getChatEntry(notebookId).controller?.abort();
+  }, [notebookId]);
 
   return { live, send, stop, busy: live?.status === "connecting" || live?.status === "streaming" };
 }
