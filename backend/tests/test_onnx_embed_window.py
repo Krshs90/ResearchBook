@@ -1,7 +1,9 @@
 """Tests for overlapping-window embedding of long passages (#121)."""
 from __future__ import annotations
 
-import numpy as np
+import pytest
+
+np = pytest.importorskip("numpy")
 
 from app.retrieval import onnx_models
 
