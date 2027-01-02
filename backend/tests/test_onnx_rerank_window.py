@@ -1,8 +1,6 @@
 """Tests for sliding-window reranking of long passages (#122)."""
 from __future__ import annotations
 
-import numpy as np
-
 from app.retrieval import onnx_models
 
 
@@ -43,10 +41,19 @@ def test_rerank_scores_sees_end_of_long_passage(monkeypatch):
     spec = onnx_models.MODELS[2]
     model = onnx_models.OnnxModel(**{**spec.__dict__, "max_tokens": 24})
 
+    class _FakeArray:
+        def __init__(self, vals):
+            self._vals = vals
+
+        def reshape(self, rows, _cols):
+            return self
+
+        def __getitem__(self, key):
+            return [self._vals[i] for i in range(len(self._vals))]
+
     def fake_run(m, encodings):
         # Query contains "needle" once, so >=2 means the doc window also contains it.
-        vals = [4.0 if e.ids.count("needle") >= 2 else -4.0 for e in encodings]
-        return np.array(vals, dtype=float).reshape(len(vals), 1)
+        return _FakeArray([4.0 if e.ids.count("needle") >= 2 else -4.0 for e in encodings])
 
     monkeypatch.setattr(onnx_models, "_load", lambda m: (object(), tok, ("input_ids",)))
     monkeypatch.setattr(onnx_models, "_run", fake_run)
